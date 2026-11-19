@@ -270,6 +270,11 @@ class CoAuthors_Guest_Authors {
 
 		$user_id = (int) $_GET['user_id'];
 
+		// The Users screen only lists this site's members.
+		if ( ! is_user_member_of_blog( $user_id ) ) {
+			wp_die( esc_html__( "You don't have permission to perform this action.", 'co-authors-plus' ) );
+		}
+
 		// Create the guest author
 		$post_id = $this->create_guest_author_from_user_id( $user_id );
 		if ( is_wp_error( $post_id ) ) {
@@ -1105,7 +1110,8 @@ class CoAuthors_Guest_Authors {
 					continue;
 				}
 				$user = get_user_by( 'id', $user_id );
-				if ( $user_id > 0 && is_object( $user ) ) {
+				// The dropdown only lists this site's members.
+				if ( $user_id > 0 && is_object( $user ) && is_user_member_of_blog( $user_id ) ) {
 					$user_login = $user->user_login;
 				} else {
 					$user_login = '';
