@@ -398,7 +398,16 @@ class CoAuthors_Plus {
 
 		// Core checks this cap before writing terms from REST `coauthors` or `tax_input`.
 		// filter_assign_author_terms_cap() grants it only to users who can set authors.
-		$args['capabilities'] = array( 'assign_terms' => 'coauthors_assign_author_terms' );
+		// A term's slug decides who its bylines resolve to, so only the plugin writes
+		// terms (through wp_insert_term() and wp_update_term(), which check no caps).
+		// Without this, core falls back to `manage_categories` for its term screens,
+		// admin-ajax, XML-RPC and REST routes.
+		$args['capabilities'] = array(
+			'manage_terms' => 'do_not_allow',
+			'edit_terms'   => 'do_not_allow',
+			'delete_terms' => 'do_not_allow',
+			'assign_terms' => 'coauthors_assign_author_terms',
+		);
 
 		// If we use the nasty SQL query, we need our custom callback. Otherwise, we still need to flush cache.
 		if ( apply_filters( 'coauthors_plus_should_query_post_author', true ) ) {
