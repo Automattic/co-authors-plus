@@ -74,6 +74,9 @@ class CoAuthors_Guest_Authors {
 		// Empty associated caches when the guest author profile is updated
 		add_filter( 'update_post_metadata', array( $this, 'filter_update_post_metadata' ), 10, 5 );
 
+		// Core's delete paths call wp_delete_post() without going through delete().
+		add_action( 'before_delete_post', array( $this, 'action_before_delete_post' ) );
+
 		// Modify the messages that appear when saving or creating
 		add_filter( 'post_updated_messages', array( $this, 'filter_post_updated_messages' ) );
 
@@ -1396,7 +1399,8 @@ class CoAuthors_Guest_Authors {
 				break;
 		}
 
-		$cache_key = md5( 'guest-author-' . $key . '-' . $value );
+		// Bump the version to discard lookups cached by earlier releases.
+		$cache_key = md5( 'guest-author-v2-' . $key . '-' . $value );
 
 		return $cache_key;
 	}
@@ -1409,7 +1413,8 @@ class CoAuthors_Guest_Authors {
 	public function get_all_linked_accounts( $force = false ) {
 		global $wpdb;
 
-		$cache_key = 'all-linked-accounts';
+		// Versioned with get_cache_key().
+		$cache_key = 'all-linked-accounts-v2';
 		$retval    = wp_cache_get( $cache_key, self::$cache_group );
 
 		if ( true === $force || false === $retval ) {
@@ -1429,6 +1434,19 @@ class CoAuthors_Guest_Authors {
 			wp_cache_set( $cache_key, $retval, self::$cache_group );
 		}
 		return ( $retval ) ?: array();
+	}
+
+	/**
+	 * Empty a guest author's lookup caches before its post and meta are deleted.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function action_before_delete_post( $post_id ): void {
+		if ( get_post_type( $post_id ) === $this->post_type ) {
+			$this->delete_guest_author_cache( $post_id );
+		}
 	}
 
 	/**
@@ -1492,8 +1510,8 @@ class CoAuthors_Guest_Authors {
 			wp_cache_delete( $cache_key, self::$cache_group );
 		}
 
-		// Delete the 'all-linked-accounts' cache
-		wp_cache_delete( 'all-linked-accounts', self::$cache_group );
+		// Delete the get_all_linked_accounts() cache
+		wp_cache_delete( 'all-linked-accounts-v2', self::$cache_group );
 
 	}
 
