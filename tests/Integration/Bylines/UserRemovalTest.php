@@ -165,6 +165,49 @@ class UserRemovalTest extends TestCase {
 	}
 
 	/**
+	 * Deleting a user from the network removes them from each site without a
+	 * reassignment, so it must clean up like deleting them on a single site.
+	 * Otherwise their term and linked guest author pass to the next user who
+	 * registers the same login.
+	 *
+	 * @group ms-required
+	 *
+	 * @covers ::action_wpmu_delete_user
+	 * @covers ::remove_user_from_blog_action
+	 */
+	public function test_deleting_a_user_from_the_network_cleans_up_every_site(): void {
+		require_once ABSPATH . 'wp-admin/includes/ms.php';
+
+		$deleted = $this->create_author( 'deletedauthor' );
+		$owner   = $this->create_author( 'owner' );
+		$setup   = $this->set_up_user_on_second_site( $deleted, $owner );
+
+		$main_post_id = $this->create_post( $owner )->ID;
+		$this->_cap->add_coauthors( $main_post_id, array( 'owner', 'deletedauthor' ) );
+		switch_to_blog( $setup['blog_id'] );
+		$site_post_id = $this->create_post( $owner )->ID;
+		$this->_cap->add_coauthors( $site_post_id, array( 'owner', 'deletedauthor' ) );
+		restore_current_blog();
+
+		wpmu_delete_user( $deleted->ID );
+
+		switch_to_blog( $setup['blog_id'] );
+		$site_terms   = $this->get_author_term_slugs( $site_post_id );
+		$guest_author = get_post( $setup['guest_author_id'] );
+		$site_term    = term_exists( 'cap-deletedauthor', $this->_cap->coauthor_taxonomy );
+		restore_current_blog();
+
+		$this->assertSame( array( 'cap-owner' ), $site_terms );
+		$this->assertNull( $guest_author, 'The guest author linked to the deleted user should be deleted.' );
+		$this->assertNull( $site_term );
+		$this->assertSame( array( 'cap-owner' ), $this->get_author_term_slugs( $main_post_id ) );
+		$this->assertNull( term_exists( 'cap-deletedauthor', $this->_cap->coauthor_taxonomy ) );
+
+		$newcomer = $this->create_subscriber( 'deletedauthor' );
+		$this->assertNotContains( $newcomer->ID, wp_list_pluck( get_coauthors( $main_post_id ), 'ID' ) );
+	}
+
+	/**
 	 * Creates a guest author and a post bylined to them, with an Editor as post_author.
 	 *
 	 * @param string $slug           Guest author slug.

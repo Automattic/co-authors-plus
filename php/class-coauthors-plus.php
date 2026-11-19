@@ -74,6 +74,13 @@ class CoAuthors_Plus {
 	private $saving_post_type = null;
 
 	/**
+	 * Users being deleted from the network in this request, keyed by ID.
+	 *
+	 * @var array<int, true>
+	 */
+	private $network_deleted_user_ids = array();
+
+	/**
 	 * @var CoAuthors_Guest_Authors
 	 */
 	public $guest_authors;
@@ -109,6 +116,7 @@ class CoAuthors_Plus {
 		// Action to reassign posts when a guest author is deleted
 		add_action( 'delete_user', array( $this, 'delete_user_action' ), 10, 2 );
 		add_action( 'remove_user_from_blog', array( $this, 'remove_user_from_blog_action' ), 10, 3 );
+		add_action( 'wpmu_delete_user', array( $this, 'action_wpmu_delete_user' ) );
 
 		// Keep an existing co-author's search term (and its cache) in step when the user's profile changes.
 		add_action( 'profile_update', array( $this, 'update_author_term_on_profile_update' ) );
@@ -2133,9 +2141,24 @@ class CoAuthors_Plus {
 	 * @param int $reassign ID of the user to reassign posts to, or 0.
 	 */
 	public function remove_user_from_blog_action( $user_id, $blog_id, $reassign = 0 ): void {
-		if ( $reassign ) {
+		if ( $reassign || isset( $this->network_deleted_user_ids[ (int) $user_id ] ) ) {
 			$this->delete_user_action( $user_id, $reassign );
 		}
+	}
+
+	/**
+	 * Note a user being deleted from the network.
+	 *
+	 * On multisite, wpmu_delete_user() removes the user from each site without a
+	 * reassignment and never fires `delete_user`, so remove_user_from_blog_action()
+	 * needs to know the removal is a deletion.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $user_id ID of the user being deleted.
+	 */
+	public function action_wpmu_delete_user( $user_id ): void {
+		$this->network_deleted_user_ids[ (int) $user_id ] = true;
 	}
 
 	/**
