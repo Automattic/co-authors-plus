@@ -138,36 +138,73 @@ class Export_Coauthors_Command {
 				$file
 			)
 		);
-
-		$this->warn_if_in_web_root( $file );
 	}
 
 	/**
-	 * Warn if the export landed where the web server may serve it.
+	 * Reject export directories under known web roots before creating a file.
 	 *
-	 * The paths are resolved first, so a relative --file and a symlinked uploads
-	 * directory are both caught.
-	 *
-	 * @param string $file Path the export was written to.
-	 * @return void
+	 * @param string $parent    Parent path given to the command.
+	 * @param string $directory Resolved parent directory.
+	 * @return bool
 	 */
-	private function warn_if_in_web_root( string $file ): void {
-		$path = wp_normalize_path( (string) realpath( $file ) );
+	private function is_in_web_root( string $parent, string $directory ): bool {
+		$roots    = array( ABSPATH, WP_CONTENT_DIR, wp_get_upload_dir()['basedir'], getenv( 'DOCUMENT_ROOT' ) );
+		$prefixes = array();
 
-		foreach ( array( ABSPATH, WP_CONTENT_DIR, wp_upload_dir( null, false )['basedir'] ) as $root ) {
-			$root = realpath( $root );
+		foreach ( $roots as $root ) {
+			if ( ! $root ) {
+				continue;
+			}
 
-			if ( false !== $root && 0 === strpos( $path, trailingslashit( wp_normalize_path( $root ) ) ) ) {
-				WP_CLI::warning(
-					sprintf(
-						'%s is inside the web root, so anyone may be able to download it. Move it somewhere private, or delete it with: %s',
-						$path,
-						Utils\esc_cmd( 'rm %s', $path )
-					)
-				);
-				return;
+			$resolved = realpath( $root );
+
+			if ( false !== $resolved ) {
+				$prefixes[] = $this->directory_prefix( $resolved );
+			} elseif ( ABSPATH === $root || file_exists( $root ) || is_link( rtrim( $root, '/\\' ) ) ) {
+				WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
 			}
 		}
+
+		// Also check ancestors of the supplied path: a symlink inside a web root
+		// can make its target reachable over HTTP even when the target is outside it.
+		while ( true ) {
+			$path = $this->directory_prefix( $directory );
+
+			foreach ( $prefixes as $prefix ) {
+				if ( 0 === strpos( $path, $prefix ) ) {
+					return true;
+				}
+			}
+
+			$ancestor = dirname( $parent );
+
+			if ( $ancestor === $parent ) {
+				break;
+			}
+
+			$parent    = $ancestor;
+			$directory = realpath( $parent );
+
+			if ( false === $directory ) {
+				WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+			}
+		}//end while
+
+		return false;
+	}
+
+	/**
+	 * Normalize a resolved directory for a boundary-aware prefix comparison.
+	 *
+	 * @param string $path Resolved directory.
+	 * @return string
+	 */
+	private function directory_prefix( string $path ): string {
+		if ( '\\' === DIRECTORY_SEPARATOR ) {
+			$path = strtolower( str_replace( '\\', '/', $path ) );
+		}
+
+		return rtrim( $path, '/' ) . '/';
 	}
 
 	/**
@@ -194,24 +231,38 @@ class Export_Coauthors_Command {
 	 * @return void
 	 */
 	private function write( string $file, array $export ): void {
+		$parent    = dirname( $file );
+		$directory = realpath( $parent );
+		$name      = basename( $file );
+		/* translators: %s: Export file path. */
+		$error = sprintf( __( 'Could not write to %s. Check the path exists and is writable.', 'co-authors-plus' ), $file );
+
+		if ( false === $directory || ! is_dir( $directory ) || in_array( $name, array( '', '.', '..' ), true ) || substr( $file, -strlen( $name ) ) !== $name ) {
+			WP_CLI::error( $error );
+		}
+
+		if ( $this->is_in_web_root( $parent, $directory ) ) {
+			WP_CLI::error( __( 'The export path is inside the web root. Choose a path outside the web root.', 'co-authors-plus' ) );
+		}
+
 		$json = wp_json_encode( $export, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 
 		if ( false === $json ) {
 			WP_CLI::error( 'Could not encode the export as JSON.' );
 		}
 
-		// tempnam() creates a file only its owner can read. Moving that into place
-		// means the export never sits under an existing file's mode, and a file or
-		// symlink already at the path is replaced rather than written through.
-		$temp = tempnam( dirname( $file ), 'cap-export-' );
+		$destination = rtrim( $directory, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR . $name;
+		$temp        = tempnam( $directory, 'cap-export-' );
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.WP.AlternativeFunctions.rename_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename -- Writing a file the operator named, outside the uploads directory.
-		if ( false === $temp || false === file_put_contents( $temp, $json ) || ! rename( $temp, $file ) ) {
+		// Reject tempnam()'s fallback directory. Rename replaces the destination
+		// entry without writing through links or retaining an existing file's mode.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.WP.AlternativeFunctions.rename_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename, WordPress.WP.AlternativeFunctions.file_system_operations_chmod, WordPressVIPMinimum.Functions.RestrictedFunctions.chmod_chmod -- Write the operator's export with owner-only permissions.
+		if ( false === $temp || realpath( dirname( $temp ) ) !== $directory || ! chmod( $temp, 0600 ) || strlen( $json ) !== file_put_contents( $temp, $json ) || ! rename( $temp, $destination ) ) {
 			if ( false !== $temp ) {
 				wp_delete_file( $temp );
 			}
 
-			WP_CLI::error( sprintf( 'Could not write to %s. Check the path exists and is writable.', $file ) );
+			WP_CLI::error( $error );
 		}
 	}
 }

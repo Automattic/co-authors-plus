@@ -75,28 +75,41 @@ Feature: Guest authors and their post assignments can be exported
 		0
 		"""
 
-	Scenario: Warn when the file is inside the web root
+	Scenario: Reject an absolute path inside the web root without creating a file
 		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
 		And I run `wp eval 'echo untrailingslashit( realpath( ABSPATH ) );'`
 		And save STDOUT as {ROOT}
-		And I try `wp co-authors-plus export-coauthors --file={ROOT}/cap-export-webroot.json`
+		And I try `wp co-authors-plus export-coauthors --file="{ROOT}/cap-export-webroot.json"`
 		Then STDERR should be:
 		"""
-		Warning: {ROOT}/cap-export-webroot.json is inside the web root, so anyone may be able to download it. Move it somewhere private, or delete it with: rm '{ROOT}/cap-export-webroot.json'
+		Error: The export path is inside the web root. Choose a path outside the web root.
 		"""
-		And the return code should be 0
+		And the return code should be 1
 
-		When I run `wp eval 'unlink( ABSPATH . "cap-export-webroot.json" );'`
-		And I run `wp eval 'echo untrailingslashit( realpath( WP_CONTENT_DIR ) );'`
-		And save STDOUT as {CONTENT}
+		When I run `wp eval 'echo file_exists( ABSPATH . "cap-export-webroot.json" ) ? "present" : "absent";'`
+		Then STDOUT should be:
+		"""
+		absent
+		"""
+
+	Scenario: Reject a relative path into wp-content without creating a file
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
 		# wp runs from the plugin directory, so this resolves to wp-content.
 		And I try `wp co-authors-plus export-coauthors --file=../../cap-export-relative.json`
 		Then STDERR should be:
 		"""
-		Warning: {CONTENT}/cap-export-relative.json is inside the web root, so anyone may be able to download it. Move it somewhere private, or delete it with: rm '{CONTENT}/cap-export-relative.json'
+		Error: The export path is inside the web root. Choose a path outside the web root.
+		"""
+		And the return code should be 1
+
+		When I run `wp eval 'echo file_exists( WP_CONTENT_DIR . "/cap-export-relative.json" ) ? "present" : "absent";'`
+		Then STDOUT should be:
+		"""
+		absent
 		"""
 
-		When I run `wp eval 'unlink( WP_CONTENT_DIR . "/cap-export-relative.json" );'`
+	Scenario: Allow an export outside the web root
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
 		And I try `wp co-authors-plus export-coauthors --file=/tmp/cap-export-outside.json`
 		Then STDERR should be empty
 		And the return code should be 0
