@@ -30,9 +30,10 @@ class CommentNotificationsTest extends TestCase {
 	 * @param string[]     $extra_coauthor_logins Additional co-author login slugs (users or guest authors).
 	 * @param array        $comment_args      Comment args passed to factory.
 	 * @param string       $post_status       Status of the post.
+	 * @param string       $post_password     Password of the post.
 	 * @return array
 	 */
-	private function capture_recipients( ?WP_User $post_author = null, array $extra_coauthor_logins = array(), array $comment_args = array(), string $post_status = 'publish' ): array {
+	private function capture_recipients( ?WP_User $post_author = null, array $extra_coauthor_logins = array(), array $comment_args = array(), string $post_status = 'publish', string $post_password = '' ): array {
 		global $coauthors_plus;
 
 		$post_author = $post_author ? $post_author : $this->create_author( 'notif_author' );
@@ -40,8 +41,9 @@ class CommentNotificationsTest extends TestCase {
 
 		wp_update_post(
 			array(
-				'ID'          => $post->ID,
-				'post_status' => $post_status,
+				'ID'            => $post->ID,
+				'post_status'   => $post_status,
+				'post_password' => $post_password,
 			)
 		);
 
@@ -58,11 +60,13 @@ class CommentNotificationsTest extends TestCase {
 		);
 
 		$sent_to = array();
+		$mail    = array();
 		add_filter(
 			'pre_wp_mail',
-			function ( $null, $atts ) use ( &$sent_to ) {
+			function ( $null, $atts ) use ( &$sent_to, &$mail ) {
 				$to        = $atts['to'];
 				$sent_to[] = is_array( $to ) ? implode( ', ', $to ) : $to;
+				$mail[]    = $atts;
 				return true;
 			},
 			10,
@@ -88,7 +92,9 @@ class CommentNotificationsTest extends TestCase {
 		return array(
 			'recipients' => $recipients,
 			'sent_to'    => $sent_to,
+			'mail'       => $mail,
 			'comment_id' => $comment_id,
+			'post_id'    => $post->ID,
 		);
 	}
 
@@ -359,5 +365,178 @@ class CommentNotificationsTest extends TestCase {
 		$result = $this->capture_recipients( $author, array( $former->user_login ) );
 
 		$this->assertContains( $former->user_email, $result['sent_to'], 'The filter must re-include the co-author.' );
+	}
+
+	/**
+	 * Comment types that only people who can edit the post can read.
+	 *
+	 * @return array
+	 */
+	public function data_editorial_comment_types(): array {
+		return array(
+			'note'     => array( 'note' ),
+			'reaction' => array( 'reaction' ),
+		);
+	}
+
+	/**
+	 * Notes, and reactions to them, are only for co-authors whose account can edit the post.
+	 *
+	 * @dataProvider data_editorial_comment_types
+	 *
+	 * @param string $comment_type Comment type.
+	 */
+	public function test_editorial_comment_notifies_only_coauthors_who_can_edit_the_post( string $comment_type ): void {
+		$author      = $this->create_author( 'notif_note_author' );
+		$editor      = $this->create_editor( 'notif_note_editor' );
+		$reader      = $this->create_subscriber( 'notif_note_reader' );
+		$unlinked    = $this->create_guest_author_with_email( 'notif_note_unlinked', 'unlinked@example.com' );
+		$linked      = $this->create_guest_author_with_email( 'notif_note_linked', 'linked@example.com', $this->create_editor( 'notif_note_linked_editor' ) );
+		$linked_read = $this->create_guest_author_with_email( 'notif_note_linked_read', 'linked-reader@example.com', $this->create_subscriber( 'notif_note_linked_reader' ) );
+
+		$result = $this->capture_recipients(
+			$author,
+			array( $editor->user_login, $reader->user_login, $unlinked, $linked, $linked_read ),
+			array( 'comment_type' => $comment_type )
+		);
+
+		$this->assertEqualsCanonicalizing(
+			array( $author->user_email, $editor->user_email, 'linked@example.com' ),
+			$result['sent_to'],
+			'Only co-authors whose account can edit the post must be notified.'
+		);
+	}
+
+	/**
+	 * Notes are sent whatever their approval status, and the author of a note isn't told about it.
+	 */
+	public function test_note_author_is_not_notified_of_an_unapproved_note(): void {
+		$author = $this->create_author( 'notif_note_own' );
+		$editor = $this->create_editor( 'notif_note_other' );
+
+		$result = $this->capture_recipients(
+			$author,
+			array( $editor->user_login ),
+			array(
+				'comment_type'     => 'note',
+				'comment_approved' => 0,
+				'user_id'          => $editor->ID,
+			)
+		);
+
+		$this->assertSame( array( $author->user_email ), $result['sent_to'], 'Only the other co-author must be notified.' );
+	}
+
+	/**
+	 * The comment_notification_notify_author filter doesn't decide who can read a note.
+	 */
+	public function test_notify_author_filter_does_not_override_the_access_check_for_notes(): void {
+		$author   = $this->create_author( 'notif_note_filter_author' );
+		$reader   = $this->create_subscriber( 'notif_note_filter_reader' );
+		$unlinked = $this->create_guest_author_with_email( 'notif_note_filter_guest', 'unlinked@example.com' );
+
+		add_filter( 'comment_notification_notify_author', '__return_true' );
+
+		$result = $this->capture_recipients(
+			$author,
+			array( $reader->user_login, $unlinked ),
+			array(
+				'comment_type' => 'note',
+				'user_id'      => $author->ID,
+			)
+		);
+
+		$this->assertSame( array( $author->user_email ), $result['sent_to'], 'Only the co-author who can edit the post must be notified.' );
+	}
+
+	/**
+	 * The post author the function falls back to must be able to edit the post to get its notes.
+	 */
+	public function test_post_author_fallback_is_not_notified_of_a_note_without_edit_access(): void {
+		$author = $this->create_author( 'notif_note_fallback' );
+		$post   = $this->create_post( $author );
+		$author->set_role( 'subscriber' );
+
+		add_filter( 'get_coauthors', '__return_empty_array' );
+		add_filter( 'comment_notification_notify_author', '__return_true' );
+
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID' => $post->ID,
+				'comment_type'    => 'note',
+				'user_id'         => 0,
+			)
+		);
+
+		$this->assertFalse( wp_notify_postauthor( $comment_id ), 'There must be nobody left to notify.' );
+	}
+
+	/**
+	 * A note has core's wording, links to the editor, and has no moderation links.
+	 */
+	public function test_note_notification_uses_note_wording_and_the_edit_link(): void {
+		$author = $this->create_author( 'notif_note_wording' );
+		$editor = $this->create_editor( 'notif_note_wording_editor' );
+		wp_set_current_user( $editor->ID );
+
+		$result = $this->capture_recipients(
+			$author,
+			array(),
+			array(
+				'comment_type'    => 'note',
+				'comment_content' => 'Check the second paragraph.',
+			)
+		);
+
+		$this->assertCount( 1, $result['mail'], 'The post author must be notified once.' );
+
+		$message = $result['mail'][0]['message'];
+		$this->assertStringContainsString( '] Note: "', $result['mail'][0]['subject'] );
+		$this->assertStringContainsString( 'New note on your post', $message );
+		$this->assertStringContainsString( "Note: \r\nCheck the second paragraph.", $message );
+		$this->assertStringContainsString( get_edit_post_link( $result['post_id'], 'url' ), $message );
+		$this->assertStringNotContainsString( 'comment.php?action=', $message );
+		$this->assertStringNotContainsString( '#comment', $message );
+	}
+
+	/**
+	 * A note with no text records that a thread was resolved or reopened.
+	 */
+	public function test_note_notification_without_text_says_resolved_or_reopened(): void {
+		$result = $this->capture_recipients(
+			null,
+			array(),
+			array(
+				'comment_type'    => 'note',
+				'comment_content' => '',
+			)
+		);
+
+		$this->assertCount( 1, $result['mail'], 'The post author must be notified once.' );
+		$this->assertStringContainsString( "Note: \r\nresolved/reopened", $result['mail'][0]['message'] );
+	}
+
+	/**
+	 * A guest author with no account doesn't get comments that visitors can't read.
+	 */
+	public function test_unlinked_guest_author_is_not_notified_on_a_password_protected_post(): void {
+		$author = $this->create_author( 'notif_password_author' );
+		$guest  = $this->create_guest_author_with_email( 'notif_password_guest', 'unlinked@example.com' );
+
+		$result = $this->capture_recipients( $author, array( $guest ), array(), 'publish', 'secret' );
+
+		$this->assertSame( array( $author->user_email ), $result['sent_to'], 'Only the co-author with an account must be notified.' );
+	}
+
+	/**
+	 * A guest author with no account doesn't get a comment before it's approved.
+	 */
+	public function test_unlinked_guest_author_is_not_notified_of_an_unapproved_comment(): void {
+		$author = $this->create_author( 'notif_unapproved_author' );
+		$guest  = $this->create_guest_author_with_email( 'notif_unapproved_guest', 'unlinked@example.com' );
+
+		$result = $this->capture_recipients( $author, array( $guest ), array( 'comment_approved' => 0 ) );
+
+		$this->assertSame( array( $author->user_email ), $result['sent_to'], 'Only the co-author with an account must be notified.' );
 	}
 }
