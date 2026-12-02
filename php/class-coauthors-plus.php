@@ -2012,12 +2012,17 @@ class CoAuthors_Plus {
 				$author_name = $term->slug;
 			}
 
-			// A co-author whose term is being kept isn't given a second one.
+			// A co-author whose term is being kept isn't given a second one. A nicename doesn't identify
+			// them, as a user and a guest author can share one without being linked.
 			if ( is_object( $author ) ) {
+				$identity = $author instanceof WP_User ? 'user-' . $author->ID : 'guest-' . $author->ID;
+
 				if ( $kept_term ) {
-					$kept_slugs[ $author->user_nicename ] = $kept_term->slug;
-				} elseif ( isset( $kept_slugs[ $author->user_nicename ] ) ) {
-					$author_name = $kept_slugs[ $author->user_nicename ];
+					// A linked guest author's term is also their user's. Other guest authors linked to that user keep their own.
+					$kept_slugs[ $identity ] = $kept_term->slug;
+					$kept_slugs[ 'user-' . $this->extract_wp_user_id( $author ) ] = $kept_term->slug;
+				} elseif ( isset( $kept_slugs[ $identity ] ) ) {
+					$author_name = $kept_slugs[ $identity ];
 				}
 			}
 		}//end foreach

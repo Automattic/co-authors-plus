@@ -121,10 +121,11 @@ class AppendCoauthorsTest extends TestCase {
 	 * Create a guest author linked to a user, with a different slug.
 	 *
 	 * @param WP_User $user The user.
+	 * @param string  $slug The guest author's slug.
 	 * @return object
 	 */
-	private function link_guest_author( WP_User $user ): object {
-		$guest_id = $this->create_guest_author( 'linked-guest' );
+	private function link_guest_author( WP_User $user, string $slug = 'linked-guest' ): object {
+		$guest_id = $this->create_guest_author( $slug );
 		update_post_meta( $guest_id, 'cap-linked_account', $user->user_login );
 		$this->_cap->guest_authors->delete_guest_author_cache( $guest_id );
 
@@ -170,6 +171,27 @@ class AppendCoauthorsTest extends TestCase {
 		$this->_cap->add_coauthors( $post_id, array( 'linked-guest', 'added' ), true );
 
 		$this->assertSame( array( 'cap-first', 'cap-added' ), $this->get_byline( $post_id ) );
+	}
+
+	public function test_appending_a_user_whose_linked_guest_author_is_on_the_byline_keeps_their_one_term(): void {
+		$this->link_guest_author( $this->first );
+		$post_id = $this->create_post( $this->john )->ID;
+		$this->_cap->add_coauthors( $post_id, array( 'linked-guest' ) );
+
+		$this->_cap->add_coauthors( $post_id, array( $this->first, 'added' ), true );
+
+		$this->assertSame( array( 'cap-linked-guest', 'cap-added' ), $this->get_byline( $post_id ) );
+	}
+
+	public function test_appending_a_second_guest_author_linked_to_the_same_user_adds_them(): void {
+		$this->link_guest_author( $this->first );
+		$this->link_guest_author( $this->first, 'second-guest' );
+		$post_id = $this->create_post( $this->john )->ID;
+		$this->_cap->add_coauthors( $post_id, array( 'linked-guest' ) );
+
+		$this->_cap->add_coauthors( $post_id, array( 'second-guest' ), true );
+
+		$this->assertSame( array( 'cap-linked-guest', 'cap-second-guest' ), $this->get_byline( $post_id ) );
 	}
 
 	public function test_appending_keeps_a_term_with_no_coauthor(): void {
