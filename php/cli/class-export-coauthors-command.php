@@ -192,7 +192,10 @@ class Export_Coauthors_Command {
 		$parent     = rtrim( $parent, $separators );
 
 		while ( ( $ancestor = dirname( $parent ) ) !== $parent ) {
-			if ( is_link( $parent ) ) {
+			$name = basename( $parent );
+
+			// PHP 8.6 can report a symlink at a dot component, even though readlink() cannot read it.
+			if ( '.' !== $name && '..' !== $name && is_link( $parent ) ) {
 				$target     = realpath( $parent );
 				$location   = realpath( $ancestor );
 				$raw_target = readlink( $parent );
@@ -202,7 +205,7 @@ class Export_Coauthors_Command {
 				}
 
 				$location_prefix = $this->directory_prefix( $location );
-				$link            = $this->directory_prefix( $location_prefix . basename( $parent ) );
+				$link            = $this->directory_prefix( $location_prefix . $name );
 
 				if ( isset( $active[ $link ] ) ) {
 					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
