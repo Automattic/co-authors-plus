@@ -407,6 +407,94 @@ class DefaultBylineTest extends TestCase {
 	}
 
 	/**
+	 * Create a post whose byline is the guest author's kept term, and whose post_author is someone else.
+	 *
+	 * @param WP_User $post_author The post author.
+	 * @return int Post ID.
+	 */
+	private function create_post_by_guest_author( WP_User $post_author ): int {
+		$post_id = $this->create_post( $post_author )->ID;
+		wp_set_object_terms( $post_id, array( $this->guest_term->term_id ), $this->_cap->coauthor_taxonomy );
+
+		return $post_id;
+	}
+
+	/**
+	 * Assert that a post is bylined to the guest author and the user, in the order given.
+	 *
+	 * @param WP_User $user    The user.
+	 * @param int     $post_id Post ID.
+	 * @param array   $types   Co-author types, in byline order.
+	 */
+	private function assertSharedByline( WP_User $user, int $post_id, array $types ): void {
+		$coauthors = get_coauthors( $post_id );
+		$this->assertSame( $types, wp_list_pluck( $coauthors, 'type' ) );
+		$this->assertContains( $user->ID, wp_list_pluck( $coauthors, 'ID' ) );
+		$this->assertContains( $this->guest_term->term_id, wp_get_object_terms( $post_id, $this->_cap->coauthor_taxonomy, array( 'fields' => 'ids' ) ) );
+		$this->assertSame( $user->ID, (int) get_post( $post_id )->post_author );
+		$this->assertGuestAuthorTermUnchanged();
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function data_logins_of_users_sharing_the_nicename(): array {
+		return array(
+			'login differs' => array( 'jordan' ),
+			'same login'    => array( 'staff-writer' ),
+		);
+	}
+
+	/**
+	 * @dataProvider data_logins_of_users_sharing_the_nicename
+	 *
+	 * @param string $user_login The user's login.
+	 */
+	public function test_reassigning_a_guest_authors_post_to_a_user_sharing_the_nicename_credits_both( string $user_login ): void {
+		$user    = $this->create_user_matching_guest_author( $user_login, 'staff-writer', false );
+		$deleted = $this->create_author( 'leaver' );
+		$post_id = $this->create_post_by_guest_author( $deleted );
+
+		wp_delete_user( $deleted->ID, $user->ID );
+
+		$this->assertSharedByline( $user, $post_id, array( 'guest-author', 'wpuser' ) );
+	}
+
+	/**
+	 * @group ms-required
+	 * @covers \CoAuthors_Plus::remove_user_from_blog_action
+	 * @dataProvider data_logins_of_users_sharing_the_nicename
+	 *
+	 * @param string $user_login The user's login.
+	 */
+	public function test_removing_a_user_from_a_site_reassigns_a_guest_authors_post_to_a_user_sharing_the_nicename( string $user_login ): void {
+		$user    = $this->create_user_matching_guest_author( $user_login, 'staff-writer', false );
+		$removed = $this->create_author( 'leaver' );
+		$post_id = $this->create_post_by_guest_author( $removed );
+
+		remove_user_from_blog( $removed->ID, get_current_blog_id(), $user->ID );
+
+		$this->assertSharedByline( $user, $post_id, array( 'guest-author', 'wpuser' ) );
+	}
+
+	/**
+	 * @dataProvider data_logins_of_users_sharing_the_nicename
+	 *
+	 * @param string $user_login The user's login.
+	 */
+	public function test_appending_a_guest_author_to_the_post_of_a_user_sharing_the_nicename_credits_both( string $user_login ): void {
+		$user     = $this->create_user_matching_guest_author( $user_login, 'staff-writer', false );
+		$by_name  = $this->create_post( $user )->ID;
+		$as_found = $this->create_post( $user )->ID;
+
+		$this->_cap->add_coauthors( $by_name, array( 'staff-writer' ), true );
+		$this->_cap->add_coauthors( $as_found, array( $this->_cap->get_coauthor_by( 'user_nicename', 'staff-writer' ) ), true );
+
+		$this->assertSharedByline( $user, $by_name, array( 'wpuser', 'guest-author' ) );
+		$this->assertSharedByline( $user, $as_found, array( 'wpuser', 'guest-author' ) );
+	}
+
+	/**
 	 * With no slug left to use, the post keeps its post_author and shows them.
 	 */
 	public function test_a_user_matching_a_guest_author_starting_cap_is_not_given_anyone_elses_term(): void {
