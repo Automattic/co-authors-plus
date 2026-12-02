@@ -1854,12 +1854,7 @@ class CoAuthors_Plus {
 					$this->add_coauthors( $post->ID, array( $user->user_nicename ) );
 				}
 			} else {
-				$coauthor_nicenames = array();
-				foreach ( $terms as $term ) {
-					$coauthor             = $this->get_coauthor_by_term( $term );
-					$coauthor_nicenames[] = $coauthor instanceof WP_User ? $coauthor->user_nicename : $term->slug;
-				}
-				$this->add_coauthors( $post->ID, $coauthor_nicenames );
+				$this->add_coauthors( $post->ID, $terms );
 			}
 		} finally {
 			// Always reset the flags. rest_coauthors_processed in particular
@@ -1963,9 +1958,23 @@ class CoAuthors_Plus {
 		}
 
 		// Set the co-authors
-		$coauthors        = array_unique( array_merge( $existing_coauthors, $coauthors ) );
+		$coauthors        = array_merge( $existing_coauthors, $coauthors );
+		$has_objects      = (bool) array_filter( $coauthors, 'is_object' );
+		$coauthors        = $has_objects ? $coauthors : array_unique( $coauthors );
 		$coauthor_objects = array();
 		foreach ( $coauthors as &$author_name ) {
+			// Internal callers can pass an author term to keep, or a resolved co-author. Neither is looked up again.
+			$kept_term = null;
+			$author    = null;
+			if ( $author_name instanceof WP_Term ) {
+				$kept_term   = $author_name;
+				$author      = $this->get_coauthor_by_term( $kept_term );
+				$author_name = $kept_term->slug;
+			} elseif ( is_object( $author_name ) ) {
+				$author      = $author_name;
+				$author_name = $author->user_nicename;
+			}
+
 			if ( $this->is_rest_save && has_filter( 'coauthors_post_get_coauthor_by_field' ) ) {
 				_deprecated_hook(
 					'coauthors_post_get_coauthor_by_field',
@@ -1976,18 +1985,26 @@ class CoAuthors_Plus {
 			}
 			$field = apply_filters( 'coauthors_post_get_coauthor_by_field', $query_type, $author_name );
 
-			$author             = $this->get_coauthor_by( $field, $author_name );
+			if ( null === $author ) {
+				$author = $this->get_coauthor_by( $field, $author_name );
+			}
+
 			$coauthor_objects[] = $author;
 			$term               = $this->update_author_term( $author );
 
 			// A WP_Error is an object too, and its ->slug would blank the author.
-			if ( is_object( $term ) && ! is_wp_error( $term ) ) {
+			if ( ! $kept_term && is_object( $term ) && ! is_wp_error( $term ) ) {
 				$author_name = $term->slug;
 			}
-		}
+		}//end foreach
 
 		// Break the reference, so later writes cannot alias the last element.
 		unset( $author_name );
+
+		// Objects can only be compared once they're slugs. A repeat keeps its first position.
+		if ( $has_objects ) {
+			$coauthors = array_unique( $coauthors );
+		}
 
 		/*
 		 * The author taxonomy is registered with 'sort' => true (see
@@ -3004,20 +3021,57 @@ class CoAuthors_Plus {
 	 * @return object|false The co-author on success.
 	 */
 	public function get_coauthor_by_term( $term ) {
-		$coauthor = $this->get_coauthor_by( 'user_nicename', $term->slug );
+		$nicename = Prefix::strip_slug_prefix( $term->slug );
 
-		if ( $coauthor instanceof WP_User ) {
-			$own_term = $this->get_author_term( $coauthor );
-			if ( $own_term && $own_term->term_id === $term->term_id ) {
+		if ( ! Prefix::slug_has_prefix( $nicename ) ) {
+			$coauthor = $this->get_coauthor_by( 'user_nicename', $nicename );
+			$user     = $coauthor instanceof WP_User ? $coauthor : ( $coauthor->wp_user ?? null );
+
+			// The term name is its owner's login. Checking it avoids the uncached user lookup below.
+			if ( $coauthor && ( ! $user || $user->user_login === $term->name || ( $user !== $coauthor && $coauthor->user_nicename === $nicename ) ) ) {
 				return $coauthor;
 			}
-		} elseif ( $coauthor ) {
-			return $coauthor;
+
+			// It could instead be the unprefixed term of a user whose nicename starts with 'cap-'.
+			$user = get_user_by( 'slug', $term->slug );
+			return $user && $this->owns_author_term( $user, $term )
+				? $this->get_coauthor_by( 'user_nicename', $term->slug )
+				: $coauthor;
 		}
 
 		// A doubled prefix means the co-author's own user_nicename starts with
-		// 'cap-'. e.g. "Cap Ri" -> "cap-cap-ri".
-		return $this->get_coauthor_by( 'user_nicename', Prefix::strip_slug_prefix( $term->slug ) );
+		// 'cap-'. e.g. "Cap Ri" -> "cap-cap-ri". So cap-cap-ri is never ri's term.
+		foreach ( array( $term->slug, $nicename ) as $value ) {
+			$coauthor = $this->get_coauthor_by( 'user_nicename', $value );
+			if ( $coauthor && ! $coauthor instanceof WP_User ) {
+				// Editing a guest author doesn't clear the cached lookup by whole slug.
+				$coauthor = $this->get_coauthor_by( 'ID', $coauthor->ID );
+			}
+
+			if ( $coauthor && $this->owns_author_term( $coauthor, $term ) ) {
+				return $coauthor;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether an author term is a co-author's own, or their linked user's.
+	 *
+	 * @param object|false $coauthor The co-author.
+	 * @param WP_Term      $term     The author term.
+	 * @return bool
+	 */
+	private function owns_author_term( $coauthor, $term ): bool {
+		foreach ( array( $coauthor, $coauthor->wp_user ?? null ) as $owner ) {
+			$own_term = $this->get_author_term( $owner );
+			if ( $own_term && $own_term->term_id === $term->term_id ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

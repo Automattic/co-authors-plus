@@ -12,8 +12,10 @@ declare( strict_types=1 );
 
 namespace Automattic\CoAuthorsPlus\Tests\Integration\Bylines;
 
+use Automattic\CoAuthorsPlus\Services\Coauthor_Assignment_Service;
 use Automattic\CoAuthorsPlus\Tests\Integration\TestCase;
 use WP_REST_Request;
+use WP_Term;
 use WP_User;
 
 /**
@@ -21,6 +23,10 @@ use WP_User;
  * @covers \CoAuthors_Plus::posts_where_filter
  * @covers \CoAuthors_Plus::search_authors
  * @covers \CoAuthors_Plus::get_coauthor_by_term
+ * @covers \CoAuthors_Plus::sync_coauthors_on_rest_save
+ * @covers \CoAuthors_Plus::add_coauthors
+ * @covers ::get_coauthors
+ * @covers \Automattic\CoAuthorsPlus\Services\Coauthor_Assignment_Service
  */
 class AuthorTermOwnershipTest extends TestCase {
 
@@ -345,5 +351,213 @@ class AuthorTermOwnershipTest extends TestCase {
 		$this->_cap->update_author_term_post_count( $term );
 
 		$this->assertSame( 1, get_term( $term->term_id )->count );
+	}
+
+	/**
+	 * Create a guest author linked to a user.
+	 *
+	 * @param string  $slug The guest author's slug.
+	 * @param WP_User $user The user.
+	 * @return object The guest author.
+	 */
+	private function create_linked_guest_author( string $slug, WP_User $user ) {
+		$guest_id = $this->create_guest_author( $slug );
+		update_post_meta( $guest_id, 'cap-linked_account', $user->user_login );
+		$this->_cap->guest_authors->delete_guest_author_cache( $guest_id );
+
+		return $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_id );
+	}
+
+	/**
+	 * Put a post on a term that belongs to no one.
+	 *
+	 * @param int    $post_id Post ID.
+	 * @param string $name    Term name.
+	 * @param string $slug    Term slug.
+	 * @return WP_Term The term.
+	 */
+	private function set_orphaned_term( int $post_id, string $name, string $slug ): WP_Term {
+		$term = wp_insert_term( $name, $this->_cap->coauthor_taxonomy, array( 'slug' => $slug ) );
+		wp_set_object_terms( $post_id, array( $term['term_id'] ), $this->_cap->coauthor_taxonomy );
+
+		return get_term( $term['term_id'] );
+	}
+
+	/**
+	 * Save a post's existing byline over REST, as the block editor does.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	private function resave_byline_over_rest( int $post_id ): void {
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$request = new WP_REST_Request( 'POST', '/wp/v2/posts/' . $post_id );
+		$request->set_param( 'coauthors', wp_get_object_terms( $post_id, $this->_cap->coauthor_taxonomy, array( 'fields' => 'ids' ) ) );
+
+		$this->assertSame( 200, rest_do_request( $request )->get_status() );
+	}
+
+	/**
+	 * Get a post's author term slugs, in byline order.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return string[] Slugs.
+	 */
+	private function get_byline_slugs( int $post_id ): array {
+		return wp_list_pluck(
+			wp_get_object_terms( $post_id, $this->_cap->coauthor_taxonomy, array( 'orderby' => 'term_order' ) ),
+			'slug'
+		);
+	}
+
+	public function test_a_rest_save_keeps_a_linked_users_own_term(): void {
+		$alice   = $this->create_author( 'alice' );
+		$post_id = $this->create_post( $alice )->ID;
+		$this->create_linked_guest_author( 'alice-pen', $alice );
+		$other = $this->create_author( 'cap-alice' );
+
+		$this->assertSame( 'cap-alice', $other->user_nicename );
+		$this->assertSame( array( 'cap-alice' ), $this->get_byline_slugs( $post_id ) );
+
+		$this->resave_byline_over_rest( $post_id );
+
+		$this->assertSame( array( 'cap-alice' ), $this->get_byline_slugs( $post_id ) );
+		$this->assertSame( array( 'alice-pen' ), wp_list_pluck( get_coauthors( $post_id ), 'user_login' ) );
+		$this->assertSame( $alice->ID, (int) get_post_field( 'post_author', $post_id ) );
+	}
+
+	public function test_a_rest_save_keeps_an_orphaned_term(): void {
+		$author  = $this->create_author( 'first' );
+		$post_id = $this->create_post( $author )->ID;
+		$this->set_orphaned_term( $post_id, 'gone', 'cap-gone' );
+		$this->create_author( 'cap-gone' );
+
+		$this->resave_byline_over_rest( $post_id );
+
+		$this->assertSame( array( 'cap-gone' ), $this->get_byline_slugs( $post_id ) );
+		$this->assertSame( array(), get_coauthors( $post_id ) );
+		$this->assertSame( $author->ID, (int) get_post_field( 'post_author', $post_id ) );
+	}
+
+	public function test_a_rest_save_keeps_the_term_of_a_guest_author_starting_cap(): void {
+		$author   = $this->create_author( 'first' );
+		$post_id  = $this->create_post( $author )->ID;
+		$guest_id = $this->create_guest_author( 'Cap Ri' );
+		$term     = $this->_cap->update_author_term( $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_id ) );
+		wp_set_object_terms( $post_id, array( $term->term_id ), $this->_cap->coauthor_taxonomy );
+		$this->create_author( 'cap-cap-ri' );
+		$this->create_author( 'ri' );
+
+		$this->resave_byline_over_rest( $post_id );
+
+		$this->assertSame( array( 'cap-cap-ri' ), $this->get_byline_slugs( $post_id ) );
+		$this->assertSame( array( $guest_id ), array_map( 'intval', wp_list_pluck( get_coauthors( $post_id ), 'ID' ) ) );
+		$this->assertSame( $author->ID, (int) get_post_field( 'post_author', $post_id ) );
+	}
+
+	public function test_a_byline_shows_the_owner_of_a_doubled_prefix_term(): void {
+		$guest_id = $this->create_guest_author( 'Cap Ri' );
+		$post_id  = $this->create_post( $this->create_author( 'ri' ) )->ID;
+		$term     = $this->_cap->update_author_term( $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_id ) );
+		wp_set_object_terms( $post_id, array( $term->term_id ), $this->_cap->coauthor_taxonomy );
+
+		$this->assertSame( array( $guest_id ), array_map( 'intval', wp_list_pluck( get_coauthors( $post_id ), 'ID' ) ) );
+
+		update_post_meta( $guest_id, 'cap-description', 'Updated biography' );
+		$this->assertSame( array( 'Updated biography' ), wp_list_pluck( get_coauthors( $post_id ), 'description' ) );
+	}
+
+	public function test_a_byline_shows_the_owner_of_an_unprefixed_term_starting_cap(): void {
+		$owner   = $this->create_author( 'cap-legacy' );
+		$post_id = $this->create_post( $owner )->ID;
+		$this->create_author( 'legacy' );
+		wp_delete_term( $this->_cap->get_author_term( $owner )->term_id, $this->_cap->coauthor_taxonomy );
+		wp_cache_delete( 'author-term-cap-legacy', 'co-authors-plus' );
+		$this->set_orphaned_term( $post_id, 'cap-legacy', 'cap-legacy' );
+
+		$this->assertSame( array( $owner->ID ), wp_list_pluck( get_coauthors( $post_id ), 'ID' ) );
+	}
+
+	public function test_a_doubled_prefix_term_with_no_author_does_not_belong_to_the_unprefixed_user(): void {
+		$post_id = $this->create_post( $this->create_author( 'ri' ) )->ID;
+		$term    = $this->set_orphaned_term( $post_id, 'cap-ri', 'cap-cap-ri' );
+
+		$this->assertFalse( $this->_cap->get_coauthor_by_term( $term ) );
+		$this->assertSame( array(), get_coauthors( $post_id ) );
+	}
+
+	public function test_a_doubled_prefix_term_belongs_to_the_linked_guest_author_of_its_user(): void {
+		$user  = $this->create_author( 'cap-jordan' );
+		$term  = $this->_cap->update_author_term( $user );
+		$guest = $this->create_linked_guest_author( 'jordan-pen', $user );
+
+		$this->assertSame( 'cap-cap-jordan', $term->slug );
+		$this->assertSame( $guest->ID, $this->_cap->get_coauthor_by_term( $term )->ID );
+	}
+
+	/**
+	 * @dataProvider data_term_names
+	 *
+	 * @param string $name The name of jordan's term.
+	 */
+	public function test_a_term_belongs_to_its_user_rather_than_the_linked_guest_author_of_a_prefixed_username( string $name ): void {
+		$jordan = $this->create_author( 'jordan' );
+		$term   = $this->_cap->update_author_term( $jordan );
+		wp_update_term( $term->term_id, $this->_cap->coauthor_taxonomy, array( 'name' => $name ) );
+		$this->create_linked_guest_author( 'other-pen', $this->create_author( 'cap-jordan' ) );
+
+		$this->assertSame( $jordan->ID, $this->_cap->get_coauthor_by_term( get_term( $term->term_id ) )->ID );
+	}
+
+	/**
+	 * @return array<string, array{string}>
+	 */
+	public static function data_term_names(): array {
+		return array(
+			'current login' => array( 'jordan' ),
+			'out of date'   => array( 'old-login' ),
+		);
+	}
+
+	public function test_reading_a_byline_again_runs_no_queries(): void {
+		$post_id = $this->create_post( $this->create_author( 'jordan' ) )->ID;
+		get_coauthors( $post_id );
+
+		$queries = get_num_queries();
+		get_coauthors( $post_id );
+
+		$this->assertSame( $queries, get_num_queries() );
+	}
+
+	public function test_adding_a_coauthor_at_a_position_keeps_the_existing_terms(): void {
+		$alice   = $this->create_author( 'alice' );
+		$post_id = $this->create_post( $alice )->ID;
+		$this->create_linked_guest_author( 'alice-pen', $alice );
+		$gone = $this->set_orphaned_term( $this->create_post( $alice )->ID, 'gone', 'cap-gone' );
+		wp_set_object_terms( $post_id, array( $this->_cap->get_author_term( $alice )->term_id, $gone->term_id ), $this->_cap->coauthor_taxonomy );
+		$this->create_author( 'cap-alice' );
+		$this->create_author( 'cap-gone' );
+		$this->create_guest_author( 'carol' );
+
+		$assignments = new Coauthor_Assignment_Service( $this->_cap );
+
+		$this->assertTrue( $assignments->add_at_position( $post_id, 'carol', 1 ) );
+		$this->assertSame( array( 'cap-alice', 'cap-carol', 'cap-gone' ), $this->get_byline_slugs( $post_id ) );
+		$this->assertSame( $alice->ID, (int) get_post_field( 'post_author', $post_id ) );
+
+		// The linked user's term is already the guest author's byline.
+		$this->assertFalse( $assignments->add_at_position( $post_id, 'alice-pen', 0 ) );
+	}
+
+	public function test_resolved_coauthors_are_added_in_order_without_looking_them_up_again(): void {
+		$alice   = $this->create_author( 'alice' );
+		$post_id = $this->create_post( $alice )->ID;
+		$term    = $this->_cap->get_author_term( $alice );
+		$guest   = $this->_cap->guest_authors->get_guest_author_by( 'ID', $this->create_guest_author( 'Cap Ri' ) );
+		$bob     = $this->create_author( 'bob' );
+
+		$this->assertTrue( $this->_cap->add_coauthors( $post_id, array( $bob, $term, $guest, 'alice', $bob ) ) );
+
+		$this->assertSame( array( 'cap-bob', 'cap-alice', 'cap-cap-ri' ), $this->get_byline_slugs( $post_id ) );
+		$this->assertSame( $bob->ID, (int) get_post_field( 'post_author', $post_id ) );
 	}
 }
