@@ -543,6 +543,16 @@ class DefaultBylineTest extends TestCase {
 		$this->assertInstanceOf( WP_User::class, $this->_cap->get_coauthor_by( 'user_nicename', 'cap-ri' ) );
 	}
 
+	public function test_a_guest_author_starting_cap_keeps_their_term_whatever_is_cached(): void {
+		$guest_id = $this->create_guest_author( 'cap-ri' );
+		$this->assertSame( 'cap-ri', get_post( $guest_id )->post_name );
+		$user = $this->create_author_with_nicename( 'sam', 'cap-ri' );
+		wp_cache_flush();
+		$this->_cap->guest_authors->get_guest_author_by( 'post_name', 'cap-cap-ri' );
+
+		$this->assertFalse( $this->_cap->get_author_term( $user ) );
+	}
+
 	public function test_a_guest_author_starting_cap_keeps_an_unprefixed_term_named_after_the_users_login(): void {
 		$user = $this->create_user_matching_guest_author_starting_cap();
 		wp_update_term(

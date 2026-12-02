@@ -2187,14 +2187,18 @@ class CoAuthors_Plus {
 			return false;
 		}
 
-		$guest_authors = array( $this->guest_authors->get_guest_author_by( 'user_nicename', $nicename ) );
+		$guest_authors = array();
 
-		// A nicename that starts with 'cap-' finds the post_name without a doubled prefix. Looking up the
-		// doubled one by post_name would replace what's cached for the nicename, so find the post instead.
 		if ( Prefix::slug_has_prefix( $nicename ) ) {
-			$post = get_page_by_path( Prefix::prefix_slug( $nicename ), OBJECT, $this->guest_authors->post_type );
-
-			$guest_authors[] = $post ? $this->guest_authors->get_guest_author_by( 'ID', $post->ID ) : false;
+			// The guest author can have either post_name. Their cached lookups share a key, so find the posts instead.
+			foreach ( array( Prefix::prefix_slug( $nicename ), $nicename ) as $post_name ) {
+				$post = get_page_by_path( $post_name, OBJECT, $this->guest_authors->post_type );
+				if ( $post ) {
+					$guest_authors[] = $this->guest_authors->get_guest_author_by( 'ID', $post->ID );
+				}
+			}
+		} else {
+			$guest_authors[] = $this->guest_authors->get_guest_author_by( 'user_nicename', $nicename );
 		}
 
 		foreach ( $guest_authors as $guest_author ) {
