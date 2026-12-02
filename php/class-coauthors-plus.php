@@ -2159,21 +2159,27 @@ class CoAuthors_Plus {
 		}
 
 		// A guest author whose nicename starts with 'cap-' can have either post_name,
-		// and the two share a cache key with the nicename lookup, so skip the cache.
-		$force = Prefix::slug_has_prefix( $nicename );
-		foreach ( array( Prefix::prefix_slug( $nicename ), $nicename ) as $post_name ) {
-			$guest_author = $this->guest_authors->get_guest_author_by( 'post_name', $post_name, $force );
+		// and the two lookups share a cache key, so skip the cache. Always look up the
+		// nicename last, so that's what stays cached.
+		$matches = false;
+		$force   = Prefix::slug_has_prefix( $nicename );
+		$lookups = array(
+			'post_name'     => Prefix::prefix_slug( $nicename ),
+			'user_nicename' => $nicename,
+		);
+		foreach ( $lookups as $key => $value ) {
+			$guest_author = $this->guest_authors->get_guest_author_by( $key, $value, $force );
 
 			if (
 				is_object( $guest_author )
 				&& $guest_author->user_nicename === $nicename
 				&& ( $guest_author->linked_account ?? '' ) !== $user->user_login
 			) {
-				return true;
+				$matches = true;
 			}
 		}
 
-		return false;
+		return $matches;
 	}
 
 	/**
@@ -3045,7 +3051,10 @@ class CoAuthors_Plus {
 		if (
 			$term
 			&& $coauthor instanceof WP_User
-			&& $this->is_other_guest_authors_nicename( Prefix::strip_slug_prefix( $term->slug ), $coauthor )
+			&& (
+				$this->is_other_guest_authors_nicename( Prefix::strip_slug_prefix( $term->slug ), $coauthor )
+				|| ( $term->slug === $coauthor->user_nicename && $this->is_other_guest_authors_nicename( $term->slug, $coauthor ) )
+			)
 		) {
 			$own_term = Prefix::slug_has_prefix( $coauthor->user_nicename ) ? false : get_term_by( 'slug', $coauthor->user_nicename, $this->coauthor_taxonomy );
 

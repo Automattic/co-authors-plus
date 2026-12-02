@@ -427,6 +427,59 @@ class DefaultBylineTest extends TestCase {
 		$this->assertSame( array( $user->ID ), wp_list_pluck( get_coauthors( $post_id ), 'ID' ) );
 	}
 
+	/**
+	 * Create a guest author and a user who both have the nicename cap-ri.
+	 *
+	 * @return WP_User The user.
+	 */
+	private function create_user_matching_guest_author_starting_cap(): WP_User {
+		$this->_cap->guest_authors->create(
+			array(
+				'display_name' => 'Cap Ri',
+				'user_login'   => 'Cap Ri',
+			)
+		);
+		$this->guest_term = get_term_by( 'slug', 'cap-cap-ri', $this->_cap->coauthor_taxonomy );
+
+		return $this->create_author_with_nicename( 'sam', 'cap-ri' );
+	}
+
+	public function test_finding_a_users_term_does_not_change_who_their_nicename_finds(): void {
+		$user = $this->create_user_matching_guest_author_starting_cap();
+		wp_cache_flush();
+		$before = $this->_cap->get_coauthor_by( 'user_nicename', 'cap-ri' );
+		$this->assertSame( $user->ID, $before->ID );
+
+		$this->assertFalse( $this->_cap->get_author_term( $user ) );
+
+		$this->assertInstanceOf( WP_User::class, $this->_cap->get_coauthor_by( 'user_nicename', 'cap-ri' ) );
+	}
+
+	public function test_a_guest_author_starting_cap_keeps_an_unprefixed_term_named_after_the_users_login(): void {
+		$user = $this->create_user_matching_guest_author_starting_cap();
+		wp_update_term(
+			$this->guest_term->term_id,
+			$this->_cap->coauthor_taxonomy,
+			array(
+				'name' => 'sam',
+				'slug' => 'cap-ri',
+			)
+		);
+		wp_cache_delete( 'author-term-cap-ri', 'co-authors-plus' );
+		$description = get_term( $this->guest_term->term_id )->description;
+
+		wp_update_user(
+			array(
+				'ID'           => $user->ID,
+				'display_name' => 'Someone Else',
+			)
+		);
+		$this->assertSame( $description, get_term( $this->guest_term->term_id )->description );
+
+		wp_delete_user( $user->ID );
+		$this->assertInstanceOf( WP_Term::class, get_term( $this->guest_term->term_id ) );
+	}
+
 	public function test_an_unprefixed_term_still_belongs_to_a_guest_author(): void {
 		$user = $this->create_user_matching_guest_author( 'jordan', 'staff-writer', false );
 		wp_update_term( $this->guest_term->term_id, $this->_cap->coauthor_taxonomy, array( 'slug' => 'staff-writer' ) );
