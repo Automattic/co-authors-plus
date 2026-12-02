@@ -2158,28 +2158,27 @@ class CoAuthors_Plus {
 			return false;
 		}
 
-		// A guest author whose nicename starts with 'cap-' can have either post_name,
-		// and the two lookups share a cache key, so skip the cache. Always look up the
-		// nicename last, so that's what stays cached.
-		$matches = false;
-		$force   = Prefix::slug_has_prefix( $nicename );
-		$lookups = array(
-			'post_name'     => Prefix::prefix_slug( $nicename ),
-			'user_nicename' => $nicename,
-		);
-		foreach ( $lookups as $key => $value ) {
-			$guest_author = $this->guest_authors->get_guest_author_by( $key, $value, $force );
+		$guest_authors = array( $this->guest_authors->get_guest_author_by( 'user_nicename', $nicename ) );
 
+		// A nicename that starts with 'cap-' finds the post_name without a doubled prefix. Looking up the
+		// doubled one by post_name would replace what's cached for the nicename, so find the post instead.
+		if ( Prefix::slug_has_prefix( $nicename ) ) {
+			$post = get_page_by_path( Prefix::prefix_slug( $nicename ), OBJECT, $this->guest_authors->post_type );
+
+			$guest_authors[] = $post ? $this->guest_authors->get_guest_author_by( 'ID', $post->ID ) : false;
+		}
+
+		foreach ( $guest_authors as $guest_author ) {
 			if (
 				is_object( $guest_author )
 				&& $guest_author->user_nicename === $nicename
 				&& ( $guest_author->linked_account ?? '' ) !== $user->user_login
 			) {
-				$matches = true;
+				return true;
 			}
 		}
 
-		return $matches;
+		return false;
 	}
 
 	/**
