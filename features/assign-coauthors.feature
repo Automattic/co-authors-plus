@@ -433,3 +433,39 @@ Feature: Co-authors can be assigned to posts from a post meta value
 		- 2 posts have an empty _original_import_author value
 		"""
 		And the return code should be 0
+
+	Scenario: Assign a user whose nicename is a guest author's slug
+		When I run `wp co-authors-plus create-author --user_login=staff-writer --display_name="Staff Writer"`
+		And I run `wp user create jordan jordan@example.com --role=author --porcelain`
+		And save STDOUT as {JORDAN_ID}
+		And I run `wp user update {JORDAN_ID} --user_nicename=staff-writer`
+		And I run `wp post create --post_title="Imported" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp post meta update {POST_ID} _original_import_author jordan`
+		And I run `wp co-authors-plus assign-coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=name`
+		Then STDOUT should be:
+		"""
+		jordan
+		"""
+
+	Scenario: Append a guest author to the post of a user whose nicename is their slug
+		When I run `wp co-authors-plus create-author --user_login=staff-writer --display_name="Staff Writer"`
+		And I run `wp user create jordan jordan@example.com --role=author --porcelain`
+		And save STDOUT as {JORDAN_ID}
+		And I run `wp user update {JORDAN_ID} --user_nicename=staff-writer`
+		And I run `wp post create --post_author={JORDAN_ID} --post_title="Imported" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp post meta update {POST_ID} _original_import_author staff-writer`
+		And I run `wp co-authors-plus assign-coauthors --append_coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=name --orderby=name`
+		Then STDOUT should be:
+		"""
+		jordan
+		staff-writer
+		"""
+		When I run `wp post get {POST_ID} --field=post_author`
+		Then STDOUT should be:
+		"""
+		{JORDAN_ID}
+		"""
