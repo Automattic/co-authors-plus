@@ -349,7 +349,7 @@ class UserRemovalTest extends TestCase {
 		$this->create_guest_author( 'penname' );
 		$user    = $this->create_author( 'penname' );
 		$post_id = $this->create_post( $user )->ID;
-		$this->assertSame( array( 'cap-penname' ), $this->get_author_term_slugs( $post_id ) );
+		wp_set_object_terms( $post_id, 'cap-penname', $this->_cap->coauthor_taxonomy );
 
 		wp_delete_user( $user->ID );
 

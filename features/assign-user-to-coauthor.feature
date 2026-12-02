@@ -135,3 +135,20 @@ Feature: Posts can be assigned from a user to a co-author
 		cap-author1
 		cap-sam-lee
 		"""
+
+	Scenario: Give the byline to a user whose nicename is a guest author's slug
+		When I run `wp user create author1 author1@example.com --role=author --porcelain`
+		And save STDOUT as {AUTHOR1_ID}
+		And I run `wp co-authors-plus create-author --user_login=staff-writer --display_name="Staff Writer"`
+		And I run `wp user create jordan jordan@example.com --role=author --porcelain`
+		And save STDOUT as {JORDAN_ID}
+		And I run `wp user update {JORDAN_ID} --user_nicename=staff-writer`
+		And I run `wp post create --post_author={AUTHOR1_ID} --post_title="A post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp co-authors-plus assign-user-to-coauthor --user_login=author1 --coauthor=jordan --append_coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=name --orderby=name`
+		Then STDOUT should be:
+		"""
+		author1
+		jordan
+		"""
