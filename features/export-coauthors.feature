@@ -114,6 +114,47 @@ Feature: Guest authors and their post assignments can be exported
 		Then STDERR should be empty
 		And the return code should be 0
 
+	Scenario Outline: Allow an export through a parent path outside the web root
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
+		And I run `wp eval '$base = <base>; echo <prefix> . str_repeat( "../", substr_count( $base, "/" ) ) . "tmp/cap-export-parent-<kind>.json"; @unlink( "/tmp/cap-export-parent-<kind>.json" );'`
+		And save STDOUT as {EXPORT_PATH}
+		And I try `wp co-authors-plus export-coauthors --file="{EXPORT_PATH}"`
+		Then STDERR should be empty
+		And the return code should be 0
+
+		When I run `wp eval 'echo file_exists( "/tmp/cap-export-parent-<kind>.json" ) ? "present" : "absent"; unlink( "/tmp/cap-export-parent-<kind>.json" );'`
+		Then STDOUT should be:
+		"""
+		present
+		"""
+
+		Examples:
+			| kind     | base              | prefix      |
+			| absolute | realpath(ABSPATH) | $base . "/" |
+			| relative | getcwd()          | ""          |
+
+	Scenario Outline: Reject an export exposed through a web-root symlink
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
+		And I run `wp eval '$target = tempnam( "/tmp", "cap-export-link-" ); unlink( $target ); mkdir( $target ); mkdir( $target . "/child" ); mkdir( $target . "-nested" ); $link = ABSPATH . basename( $target ); if ( ! symlink( $target, $link ) || ! symlink( $target . "-nested", $target . "/nested" ) ) { WP_CLI::error( "Could not create the fixture symlinks." ); } echo $link;'`
+		And save STDOUT as {EXPORT_LINK}
+		And I try `wp co-authors-plus export-coauthors --file="{EXPORT_LINK}/<path>/authors.json"`
+		Then STDERR should be:
+		"""
+		Error: The export path is inside the web root. Choose a path outside the web root.
+		"""
+		And the return code should be 1
+
+		When I run `wp eval '$link = "{EXPORT_LINK}"; $target = realpath( $link ); $file = $target . "<target_suffix>/authors.json"; echo file_exists( $file ) ? "present" : "absent"; unlink( $link ); unlink( $target . "/nested" ); rmdir( $target . "-nested" ); rmdir( $target . "/child" ); rmdir( $target );'`
+		Then STDOUT should be:
+		"""
+		absent
+		"""
+
+		Examples:
+			| path            | target_suffix |
+			| child/..        |               |
+			| child/../nested | -nested       |
+
 	Scenario: Warn when there is nothing to export
 		When I run `wp co-authors-plus export-coauthors --file=/tmp/cap-export-empty.json`
 		Then STDOUT should be:

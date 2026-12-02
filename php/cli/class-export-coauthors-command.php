@@ -165,30 +165,39 @@ class Export_Coauthors_Command {
 			}
 		}
 
-		// Also check ancestors of the supplied path: a symlink inside a web root
-		// can make its target reachable over HTTP even when the target is outside it.
-		while ( true ) {
-			$path = $this->directory_prefix( $directory );
+		$paths = array( $this->directory_prefix( $directory ) );
 
+		// Walk back through the supplied path. A symlink exposes the export if
+		// its target contains the destination or another link that exposes it.
+		while ( ( $ancestor = dirname( $parent ) ) !== $parent ) {
+			if ( is_link( $parent ) ) {
+				$target   = realpath( $parent );
+				$location = realpath( $ancestor );
+
+				if ( false === $target || false === $location ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				$target_prefix = $this->directory_prefix( $target );
+
+				foreach ( $paths as $path ) {
+					if ( 0 === strpos( $path, $target_prefix ) ) {
+						$paths[] = $this->directory_prefix( $location );
+						break;
+					}
+				}
+			}
+
+			$parent = $ancestor;
+		}//end while
+
+		foreach ( $paths as $path ) {
 			foreach ( $prefixes as $prefix ) {
 				if ( 0 === strpos( $path, $prefix ) ) {
 					return true;
 				}
 			}
-
-			$ancestor = dirname( $parent );
-
-			if ( $ancestor === $parent ) {
-				break;
-			}
-
-			$parent    = $ancestor;
-			$directory = realpath( $parent );
-
-			if ( false === $directory ) {
-				WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
-			}
-		}//end while
+		}
 
 		return false;
 	}
