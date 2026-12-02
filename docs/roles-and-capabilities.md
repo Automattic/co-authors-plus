@@ -116,7 +116,7 @@ get_role( 'editor' )->add_cap( 'manage_guest_authors' );
 
 ## Co-author biographies in REST responses
 
-Core's `/wp/v2/coauthors` endpoints return the `author` taxonomy terms, and only to users with `edit_posts`. For users without the capability from [`coauthors_rest_view_description_cap`](./filters.md#coauthors_rest_view_description_cap), `list_users` by default (Administrator), the `description` key is removed from each term.
+Core's `/wp/v2/coauthors` endpoints return the `author` taxonomy terms, and only to users with `edit_posts`. For users without the capability from [`coauthors_rest_view_description_cap`](./filters.md#coauthors_rest_view_description_cap), `list_users` by default (Administrator), the `description` key is removed from each term, and terms requested in `description` order are returned in `name` order. The same applies to author terms in core's XML-RPC responses.
 
 The term description isn't a biography. It's the plugin's search index for the co-author: display name, first and last name, login, ID and email address. Lowering the capability shows it to more users, down to `edit_posts`. Lowering it below that has no effect, because users without `edit_posts` can't read the terms at all.
 
