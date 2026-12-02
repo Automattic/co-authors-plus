@@ -260,6 +260,26 @@ Feature: Co-authors can be assigned to posts from a post meta value
 		{JOHN_ID}
 		"""
 
+	Scenario: Assign a user whose nicename starts with cap-
+		When I run `wp eval '$GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Ri", "user_login" => "ri" ) );'`
+		And I run `wp user create slee slee@example.com --role=author --porcelain`
+		And save STDOUT as {SLEE_ID}
+		And I run `wp user update {SLEE_ID} --user_nicename=cap-ri`
+		And I run `wp post create --post_title="Imported post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp post meta update {POST_ID} _original_import_author slee`
+		And I run `wp co-authors-plus assign-coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-cap-ri
+		"""
+		When I run `wp post get {POST_ID} --field=post_author`
+		Then STDOUT should be:
+		"""
+		{SLEE_ID}
+		"""
+
 	Scenario: Process only the given --post_type
 		When I run `wp user create author1 author1@example.com --role=author --porcelain`
 		And I run `wp post create --post_type=page --post_title="A page" --post_status=publish --porcelain`

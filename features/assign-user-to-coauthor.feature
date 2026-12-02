@@ -136,6 +136,25 @@ Feature: Posts can be assigned from a user to a co-author
 		{JOHN_ID}
 		"""
 
+	Scenario: Assign a user whose nicename starts with cap-
+		When I run `wp eval '$GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Ri", "user_login" => "ri" ) );'`
+		And I run `wp user create slee slee@example.com --role=author --porcelain`
+		And save STDOUT as {SLEE_ID}
+		And I run `wp user update {SLEE_ID} --user_nicename=cap-ri`
+		And I run `wp post create --post_author=999 --post_title="Orphan post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp co-authors-plus assign-user-to-coauthor --user_id=999 --coauthor=slee`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-cap-ri
+		"""
+		When I run `wp post get {POST_ID} --field=post_author`
+		Then STDOUT should be:
+		"""
+		{SLEE_ID}
+		"""
+
 	Scenario: Give the byline to a co-author whose login differs from their nicename
 		# A co-author with no author term yet is only found by nicename, so the
 		# login alone used to leave a stray "slee" term and no byline.
