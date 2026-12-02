@@ -114,6 +114,28 @@ Feature: Posts can be assigned from a user to a co-author
 		admin
 		"""
 
+	Scenario: Append keeps a co-author whose login is another user's nicename
+		When I run `wp user create jsmith jsmith@example.com --role=author --porcelain`
+		And save STDOUT as {JOHN_ID}
+		And I run `wp user update {JOHN_ID} --user_nicename=john-smith`
+		And I run `wp user create namesake namesake@example.com --role=subscriber --porcelain`
+		And save STDOUT as {NAMESAKE_ID}
+		And I run `wp user update {NAMESAKE_ID} --user_nicename=jsmith`
+		And I run `wp post create --post_author={JOHN_ID} --post_title="A post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp co-authors-plus assign-user-to-coauthor --user_login=jsmith --coauthor=admin --append_coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-admin
+		cap-john-smith
+		"""
+		When I run `wp post get {POST_ID} --field=post_author`
+		Then STDOUT should be:
+		"""
+		{JOHN_ID}
+		"""
+
 	Scenario: Give the byline to a co-author whose login differs from their nicename
 		# A co-author with no author term yet is only found by nicename, so the
 		# login alone used to leave a stray "slee" term and no byline.

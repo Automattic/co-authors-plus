@@ -768,7 +768,7 @@ class CoAuthors_Plus {
 						<?php echo get_avatar( $coauthor->ID, 96, '', '', array( 'user_type' => $user_type ) ); ?>
 						<span id="<?php echo esc_attr( 'coauthor-readonly-' . $count ); ?>" class="coauthor-tag">
 							<input type="text" name="coauthorsinput[]" readonly="readonly" value="<?php echo esc_attr( $coauthor->display_name ); ?>" />
-							<input type="text" name="coauthors[]" value="<?php echo esc_attr( $coauthor->user_login ); ?>" />
+							<input type="text" name="coauthors[]" value="<?php echo esc_attr( rawurldecode( $coauthor->user_nicename ) ); ?>" />
 							<input type="text" name="coauthorsemails[]" value="<?php echo esc_attr( $coauthor->user_email ); ?>" />
 							<input type="text" name="coauthorsnicenames[]" value="<?php echo esc_attr( $coauthor->user_nicename ); ?>" />
 							<input type="hidden" name="coauthorsavatars[]" value="<?php echo esc_url( $avatar_url ); ?>" />
@@ -1941,11 +1941,25 @@ class CoAuthors_Plus {
 					esc_html__( 'This filter is deprecated when saving via the REST API and will be removed in a future version. Use the set_object_terms action for the author taxonomy instead.', 'co-authors-plus' )
 				);
 			}
-			$field              = apply_filters( 'coauthors_post_list_pluck_field', 'user_login' );
-			$existing_coauthors = wp_list_pluck( get_coauthors( $post_id ), $field );
+			$field = apply_filters( 'coauthors_post_list_pluck_field', 'user_login' );
+
+			if ( 'user_login' !== $field ) {
+				// A site that chose a field has its existing co-authors looked up again.
+				$existing_coauthors = wp_list_pluck( get_coauthors( $post_id ), $field );
+			} else {
+				$existing_coauthors = $this->get_coauthor_terms_for_post( $post_id );
+
+				if ( ! $existing_coauthors ) {
+					// With no terms, the byline is the post_author user, or their linked guest author.
+					foreach ( get_coauthors( $post_id ) as $coauthor ) {
+						$linked               = $coauthor instanceof WP_User ? $this->get_coauthor_by( 'linked_account', $coauthor->user_login ) : false;
+						$existing_coauthors[] = $linked ? $linked : $coauthor;
+					}
+				}
+			}
 		} else {
 			$existing_coauthors = array();
-		}
+		}//end if
 
 		// A co-author is always required
 		// If no co-author is provided AND no co-authors are currently set, assign to current user - retain old ones otherwise.
@@ -1962,6 +1976,7 @@ class CoAuthors_Plus {
 		$has_objects      = (bool) array_filter( $coauthors, 'is_object' );
 		$coauthors        = $has_objects ? $coauthors : array_unique( $coauthors );
 		$coauthor_objects = array();
+		$kept_slugs       = array();
 		foreach ( $coauthors as &$author_name ) {
 			// Internal callers can pass an author term to keep, or a resolved co-author. Neither is looked up again.
 			$kept_term = null;
@@ -1995,6 +2010,15 @@ class CoAuthors_Plus {
 			// A WP_Error is an object too, and its ->slug would blank the author.
 			if ( ! $kept_term && is_object( $term ) && ! is_wp_error( $term ) ) {
 				$author_name = $term->slug;
+			}
+
+			// A co-author whose term is being kept isn't given a second one.
+			if ( is_object( $author ) ) {
+				if ( $kept_term ) {
+					$kept_slugs[ $author->user_nicename ] = $kept_term->slug;
+				} elseif ( isset( $kept_slugs[ $author->user_nicename ] ) ) {
+					$author_name = $kept_slugs[ $author->user_nicename ];
+				}
 			}
 		}//end foreach
 
