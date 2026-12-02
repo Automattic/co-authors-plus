@@ -166,30 +166,7 @@ class Export_Coauthors_Command {
 		}
 
 		$paths = array( $this->directory_prefix( $directory ) );
-
-		// Walk back through the supplied path. A symlink exposes the export if
-		// its target contains the destination or another link that exposes it.
-		while ( ( $ancestor = dirname( $parent ) ) !== $parent ) {
-			if ( is_link( $parent ) ) {
-				$target   = realpath( $parent );
-				$location = realpath( $ancestor );
-
-				if ( false === $target || false === $location ) {
-					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
-				}
-
-				$target_prefix = $this->directory_prefix( $target );
-
-				foreach ( $paths as $path ) {
-					if ( 0 === strpos( $path, $target_prefix ) ) {
-						$paths[] = $this->directory_prefix( $location );
-						break;
-					}
-				}
-			}
-
-			$parent = $ancestor;
-		}//end while
+		$this->collect_symlink_locations( $parent, $paths, array() );
 
 		foreach ( $paths as $path ) {
 			foreach ( $prefixes as $prefix ) {
@@ -200,6 +177,66 @@ class Export_Coauthors_Command {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Collect symlink locations that can lead to the export directory.
+	 *
+	 * @param string             $parent Path to walk backward through.
+	 * @param string[]           $paths Resolved export directory and locations that expose it.
+	 * @param array<string,bool> $active Links currently being expanded.
+	 * @return void
+	 */
+	private function collect_symlink_locations( string $parent, array &$paths, array $active ): void {
+		$separators = '\\' === DIRECTORY_SEPARATOR ? '/\\' : '/';
+		$parent     = rtrim( $parent, $separators );
+
+		while ( ( $ancestor = dirname( $parent ) ) !== $parent ) {
+			if ( is_link( $parent ) ) {
+				$target     = realpath( $parent );
+				$location   = realpath( $ancestor );
+				$raw_target = readlink( $parent );
+
+				if ( false === $target || false === $location || false === $raw_target ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				$location_prefix = $this->directory_prefix( $location );
+				$link            = $this->directory_prefix( $location_prefix . basename( $parent ) );
+
+				if ( isset( $active[ $link ] ) ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				if ( '\\' === DIRECTORY_SEPARATOR ) {
+					$raw_target = str_replace( '\\', '/', $raw_target );
+				}
+
+				if ( '/' !== $raw_target[0] && ! ( '\\' === DIRECTORY_SEPARATOR && preg_match( '#^[A-Za-z]:/#', $raw_target ) ) ) {
+					$raw_target = rtrim( $location, $separators ) . DIRECTORY_SEPARATOR . $raw_target;
+				}
+
+				if ( realpath( $raw_target ) !== $target ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				$target_prefix = $this->directory_prefix( $target );
+
+				foreach ( $paths as $path ) {
+					if ( 0 === strpos( $path, $target_prefix ) ) {
+						$paths[] = $location_prefix;
+						break;
+					}
+				}
+
+				// Inspect the raw target before realpath() hides any intermediate links.
+				$active[ $link ] = true;
+				$this->collect_symlink_locations( $raw_target, $paths, $active );
+				unset( $active[ $link ] );
+			}//end if
+
+			$parent = $ancestor;
+		}//end while
 	}
 
 	/**

@@ -155,6 +155,29 @@ Feature: Guest authors and their post assignments can be exported
 			| child/..        |               |
 			| child/../nested | -nested       |
 
+	Scenario: Allow an export through a private chain of symlinks
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
+		And I run `wp eval '$dir = tempnam( "/tmp", "cap-export-chain-" ); unlink( $dir ); mkdir( $dir ); mkdir( $dir . "/destination" ); symlink( "destination", $dir . "/second" ); symlink( $dir . "/second", $dir . "/first" ); echo $dir;'`
+		And save STDOUT as {EXPORT_DIR}
+		And I run `wp co-authors-plus export-coauthors --file="{EXPORT_DIR}/first/authors.json"`
+		And I run `wp eval '$dir = "{EXPORT_DIR}"; $file = $dir . "/destination/authors.json"; echo substr( sprintf( "%o", fileperms( $file ) ), -4 ); unlink( $file ); unlink( $dir . "/first" ); unlink( $dir . "/second" ); rmdir( $dir . "/destination" ); rmdir( $dir );'`
+		Then STDOUT should be:
+		"""
+		0600
+		"""
+
+	Scenario: Reject an export through a symlink cycle
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
+		And I run `wp eval '$dir = tempnam( "/tmp", "cap-export-cycle-" ); unlink( $dir ); mkdir( $dir ); symlink( "second", $dir . "/first" ); symlink( "first", $dir . "/second" ); echo $dir;'`
+		And save STDOUT as {EXPORT_DIR}
+		And I try `wp co-authors-plus export-coauthors --file="{EXPORT_DIR}/first/authors.json"`
+		Then STDERR should be:
+		"""
+		Error: Could not write to {EXPORT_DIR}/first/authors.json. Check the path exists and is writable.
+		"""
+		And the return code should be 1
+		And I run `wp eval '$dir = "{EXPORT_DIR}"; unlink( $dir . "/first" ); unlink( $dir . "/second" ); rmdir( $dir );'`
+
 	Scenario: Warn when there is nothing to export
 		When I run `wp co-authors-plus export-coauthors --file=/tmp/cap-export-empty.json`
 		Then STDOUT should be:
