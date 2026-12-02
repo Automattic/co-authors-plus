@@ -66,4 +66,28 @@ class SearchCoauthorsToAssignTest extends \WP_Ajax_UnitTestCase {
 
 		$this->assertSame( array( 'reassign-target' ), $values );
 	}
+
+	public function test_returns_matching_author_when_guest_author_post_is_missing(): void {
+		global $coauthors_plus;
+
+		$coauthors_plus->guest_authors->create(
+			array(
+				'display_name' => 'Reassign Available',
+				'user_login'   => 'reassign-available',
+			)
+		);
+
+		$_GET['term']         = 'Reassign Available';
+		$_GET['guest_author'] = (string) PHP_INT_MAX;
+
+		try {
+			$this->_handleAjax( 'search_coauthors_to_assign' );
+		} catch ( WPAjaxDieContinueException $e ) {
+			unset( $e );
+		}
+
+		$values = wp_list_pluck( json_decode( $this->_last_response, true ), 'value' );
+
+		$this->assertContains( 'reassign-available', $values );
+	}
 }
