@@ -81,7 +81,7 @@ jQuery( document ).ready( function( $ ) {
 		$co.on( 'blur', coauthors_stop_editing );
 
 		// Set the value for the autocomplete box to the co-author's name and hide it
-		$co.val( decodeURIComponent( author.label || author.name ) ).hide().off( 'focus' );
+		$co.val( author.label || author.name ).hide().off( 'focus' );
 
 		return true;
 	}
@@ -196,7 +196,7 @@ jQuery( document ).ready( function( $ ) {
 		} );
 
 		if ( authorName ) {
-			$co.val( decodeURIComponent( authorName ) );
+			$co.val( authorName );
 		} else {
 			$co.val( coAuthorsPlusStrings.search_box_text )
 				.on( 'focus', function() { $co.val( '' ); } )
@@ -235,7 +235,7 @@ jQuery( document ).ready( function( $ ) {
 	function coauthors_create_author_tag( author ) {
 		var displayName = author.label || author.name;
 		return $( '<span></span>' )
-			.text( decodeURIComponent( displayName ) )
+			.text( displayName )
 			.attr( 'title', coAuthorsPlusStrings.input_box_title )
 			.addClass( 'coauthor-tag' )
 			.on( 'click', coauthors_edit_onclick );
@@ -276,19 +276,28 @@ jQuery( document ).ready( function( $ ) {
 
 		// Add existing co-authors
 		var count = 0;
-		$.each( post_coauthors, function() {
-			// Map legacy property names to new format
-			var author = {
-				id: this.id,
-				login: this.login,
-				label: this.name,
-				email: this.email,
-				nicename: this.nicename,
-				avatar: this.avatar
-			};
-			coauthors_add_coauthor( author, undefined, true, count );
-			count++;
-		} );
+		try {
+			$.each( post_coauthors, function() {
+				// Map legacy property names to new format
+				var author = {
+					id: this.id,
+					login: this.login,
+					label: this.name,
+					email: this.email,
+					nicename: this.nicename,
+					avatar: this.avatar
+				};
+				coauthors_add_coauthor( author, undefined, true, count );
+				count++;
+			} );
+		} catch ( error ) {
+			// Don't let a partial list be submitted.
+			$( '#coauthors-list' ).remove();
+			throw error;
+		}
+
+		// Every row is rebuilt, so the read-only co-authors would now be duplicates.
+		$( '#coauthors-readonly' ).remove();
 
 		// Hide the delete button if there's only one co-author
 		if ( $( '#coauthors-list .coauthor-row .coauthor-tag' ).length < 2 ) {
@@ -344,8 +353,6 @@ jQuery( document ).ready( function( $ ) {
 			} );
 		}
 
-		// Remove the read-only co-authors
-		$( '#coauthors-readonly' ).remove();
 		coauthors_initialize( post_coauthors );
 	} else if ( 'edit-php' === adminpage ) {
 		// Quick Edit
