@@ -143,7 +143,7 @@ jQuery( document ).ready( function( $ ) {
 			var existing = $( 'input[name="coauthors[]"]' ).map( function() {
 				return $( this ).val();
 			} ).get();
-			return coAuthorsPlus_ajax_suggest_link + '&existing_authors=' + existing.join( ',' );
+			return coAuthorsPlus_ajax_suggest_link + '&existing_authors=' + encodeURIComponent( existing.join( ',' ) );
 		};
 
 		$co.autocomplete( {
@@ -256,7 +256,7 @@ jQuery( document ).ready( function( $ ) {
 			'type': 'hidden',
 			'id': 'coauthors_hidden_input',
 			'name': 'coauthors[]',
-			'value': decodeURIComponent( author.nicename )
+			'value': String( author.nicename )
 		} );
 	}
 
