@@ -1608,8 +1608,8 @@ class CoAuthors_Plus {
 		// This action happens when a post is saved while editing a post
 		if ( $has_coauthor_form_data ) {
 
-			// rawurlencode() is for encoding co-author name with special characters to compare names when getting co-author.
-			$author = rawurlencode( sanitize_text_field( wp_unslash( $_POST['coauthors'][0] ) ) );
+			// The same as coauthors_update_post(), so both find the same co-author. It keeps the octets of a non-ASCII nicename.
+			$author = sanitize_title( wp_unslash( $_POST['coauthors'][0] ) );
 
 			if ( $author ) {
 				$author_data = $this->get_coauthor_by( 'user_nicename', $author );
@@ -2507,7 +2507,8 @@ class CoAuthors_Plus {
 
 		$ignore = array();
 		if ( ! empty( $_REQUEST['existing_authors'] ) ) {
-			$ignore = array_map( 'sanitize_text_field', explode( ',', wp_unslash( $_REQUEST['existing_authors'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each item is sanitized by array_map().
+			// Not sanitize_text_field(), which strips the octets of a non-ASCII nicename.
+			$ignore = array_map( 'wp_strip_all_tags', explode( ',', wp_unslash( $_REQUEST['existing_authors'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each item is sanitized by array_map().
 		}
 
 		$authors = $this->search_authors( $search, $ignore );
@@ -2525,7 +2526,7 @@ class CoAuthors_Plus {
 				'label'    => $author->display_name,
 				'value'    => $author->display_name,
 				'email'    => $author->user_email,
-				'nicename' => rawurldecode( $author->user_nicename ),
+				'nicename' => $author->user_nicename,
 				'avatar'   => get_avatar_url( $author->ID, array( 'user_type' => $user_type ) ),
 			);
 
