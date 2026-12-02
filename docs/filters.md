@@ -369,7 +369,7 @@ The field used to compare existing co-authors when new ones are added to a post.
 
 ### `coauthors_post_get_coauthor_by_field`
 
-The field used to look up each co-author passed to `add_coauthors()`. Defaults to the function's `$query_type` argument, `user_nicename` unless the caller passes another. Deprecated in 4.0 when used during a REST save, where co-authors are always passed as author term slugs. Other save paths aren't affected. See [Upgrading to 4.0](./upgrading-to-4.0.md#filters-deprecated-on-rest-saves).
+The field used to look up each co-author passed to `add_coauthors()`. Defaults to the function's `$query_type` argument, `user_nicename` unless the caller passes another. The returned field isn't used for existing author terms or co-authors that have already been found, so it has no effect on REST saves, on `swap-coauthors`, or on the existing byline in `import-coauthors`. Deprecated in 4.0 when used during a REST save. Other save paths aren't deprecated. See [Upgrading to 4.0](./upgrading-to-4.0.md#filters-deprecated-on-rest-saves).
 
 - **Parameters:** `string $field`, `string $author_name`
 - **File:** `php/class-coauthors-plus.php`

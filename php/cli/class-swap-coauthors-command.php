@@ -260,15 +260,12 @@ class Swap_Coauthors_Command {
 					continue;
 				}
 
-				// add_coauthors() looks co-authors up by nicename.
-				$coauthors = wp_list_pluck( $coauthors, 'user_nicename' );
-
 				$posts_total++;
 
 				if ( ! $dry ) {
 					// Remove the --from co-author from $coauthors.
-					foreach ( $coauthors as $index => $user_nicename ) {
-						if ( $orig_coauthor->user_nicename === $user_nicename ) {
+					foreach ( $coauthors as $index => $coauthor ) {
+						if ( $orig_coauthor->user_nicename === $coauthor->user_nicename ) {
 							unset( $coauthors[ $index ] );
 
 							break;
@@ -276,7 +273,7 @@ class Swap_Coauthors_Command {
 					}
 
 					// Add the 'to' author on.
-					$coauthors[] = $to_coauthor->user_nicename;
+					$coauthors[] = $to_coauthor;
 
 					// By not passing $append = false as the 3rd param, we replace all existing co-authors.
 					// The byline is written either way; a false return means only that post_author
