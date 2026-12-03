@@ -166,7 +166,20 @@ class Export_Coauthors_Command {
 		}
 
 		$paths = array( $this->directory_prefix( $directory ) );
-		$this->collect_symlink_locations( $parent, $paths, array() );
+		$links = array();
+		$this->collect_symlink_locations( $parent, $links, array() );
+
+		do {
+			$added = false;
+			foreach ( $links as $link ) {
+				foreach ( $paths as $path ) {
+					if ( 0 === strpos( $path, $link['target'] ) && ! in_array( $link['location'], $paths, true ) ) {
+						$paths[] = $link['location'];
+						$added   = true;
+					}
+				}
+			}
+		} while ( $added );
 
 		foreach ( $paths as $path ) {
 			foreach ( $prefixes as $prefix ) {
@@ -180,14 +193,14 @@ class Export_Coauthors_Command {
 	}
 
 	/**
-	 * Collect symlink locations that can lead to the export directory.
+	 * Collect symlink targets and their containing directories.
 	 *
 	 * @param string             $parent Path to walk backward through.
-	 * @param string[]           $paths Resolved export directory and locations that expose it.
+	 * @param array              $links Symlink targets and containing directories.
 	 * @param array<string,bool> $active Links currently being expanded.
 	 * @return void
 	 */
-	private function collect_symlink_locations( string $parent, array &$paths, array $active ): void {
+	private function collect_symlink_locations( string $parent, array &$links, array $active ): void {
 		$separators = '\\' === DIRECTORY_SEPARATOR ? '/\\' : '/';
 		$parent     = rtrim( $parent, $separators );
 
@@ -223,18 +236,14 @@ class Export_Coauthors_Command {
 					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
 				}
 
-				$target_prefix = $this->directory_prefix( $target );
-
-				foreach ( $paths as $path ) {
-					if ( 0 === strpos( $path, $target_prefix ) ) {
-						$paths[] = $location_prefix;
-						break;
-					}
-				}
+				$links[] = array(
+					'target'   => $this->directory_prefix( $target ),
+					'location' => $location_prefix,
+				);
 
 				// Inspect the raw target before realpath() hides any intermediate links.
 				$active[ $link ] = true;
-				$this->collect_symlink_locations( $raw_target, $paths, $active );
+				$this->collect_symlink_locations( $raw_target, $links, $active );
 				unset( $active[ $link ] );
 			}//end if
 

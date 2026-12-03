@@ -155,6 +155,23 @@ Feature: Guest authors and their post assignments can be exported
 			| child/..        |               |
 			| child/../nested | -nested       |
 
+	Scenario: Reject an export exposed through a chained web-root symlink
+		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
+		And I run `wp eval '$dir = tempnam( "/tmp", "cap-export-closure-" ); unlink( $dir ); mkdir( $dir ); mkdir( $dir . "/landing" ); mkdir( $dir . "/exports" ); $link = ABSPATH . basename( $dir ); if ( ! symlink( $dir . "/exports", $dir . "/landing/jump" ) || ! symlink( $dir . "/landing/jump/../landing", $link ) ) { WP_CLI::error( "Could not create the fixture symlinks." ); } echo $link;'`
+		And save STDOUT as {EXPORT_LINK}
+		And I try `wp co-authors-plus export-coauthors --file="{EXPORT_LINK}/../exports/authors.json"`
+		Then STDERR should be:
+		"""
+		Error: The export path is inside the web root. Choose a path outside the web root.
+		"""
+		And the return code should be 1
+
+		When I run `wp eval '$link = "{EXPORT_LINK}"; $dir = dirname( realpath( $link ) ); echo file_exists( $dir . "/exports/authors.json" ) ? "present" : "absent"; unlink( $link ); unlink( $dir . "/landing/jump" ); rmdir( $dir . "/landing" ); rmdir( $dir . "/exports" ); rmdir( $dir );'`
+		Then STDOUT should be:
+		"""
+		absent
+		"""
+
 	Scenario: Allow an export through a private chain of symlinks
 		When I run `wp eval 'echo $GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ) );'`
 		And I run `wp eval '$dir = tempnam( "/tmp", "cap-export-chain-" ); unlink( $dir ); mkdir( $dir ); mkdir( $dir . "/destination" ); symlink( "destination", $dir . "/second" ); symlink( $dir . "/second", $dir . "/first" ); echo $dir;'`
