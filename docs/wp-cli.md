@@ -341,9 +341,9 @@ wp co-authors-plus import-coauthors --file=<path> [--dry-run] [--skip-create]
 - `--dry-run`: report what would happen without writing anything.
 - `--skip-create`: don't create missing profiles; only link existing ones to posts. Use this when the guest author profiles came across in a WordPress import already.
 
-Guest authors are matched by login. Posts are matched by slug and post type, in any status. Each guest author is added to the byline at its recorded position, alongside any co-authors the post already has. A post that already has the guest author is left alone, so an interrupted import can be run again.
+Guest authors are matched by login. Posts are matched by slug and post type, in any status except trash. If more than one post has the same slug and post type, none of them is changed, because the file doesn't say which one it recorded. Post types that Co-Authors Plus isn't enabled for are skipped. Each guest author is added to the byline at its recorded position, alongside any co-authors the post already has. A post that already has the guest author is left alone, so an interrupted import can be run again.
 
-The command warns when the file came from a different version of the plugin, and for each post it couldn't find. These are warnings, not errors, and the command exits with 0. The dry run makes the same checks as a real run, so it counts only the posts a real run would add a guest author to.
+The command warns when the file came from a different version of the plugin, and for each post it couldn't find or skipped. These are warnings, not errors, and the command exits with 0. The dry run makes the same checks as a real run, so it counts only the posts a real run would add a guest author to.
 
 ## Multisite
 
