@@ -539,4 +539,64 @@ class CommentNotificationsTest extends TestCase {
 
 		$this->assertSame( array( $author->user_email ), $result['sent_to'], 'Only the co-author with an account must be notified.' );
 	}
+
+	/**
+	 * Comment types, who leaves them, and who should hear about them.
+	 *
+	 * @return array
+	 */
+	public function data_guest_only_byline(): array {
+		return array(
+			'note'                    => array( 'note', false, 'post_author' ),
+			'note by the post author' => array( 'note', true, 'nobody' ),
+			'comment'                 => array( 'comment', false, 'guest' ),
+		);
+	}
+
+	/**
+	 * When a byline of guest authors with no account leaves nobody to tell, the post author is told, as in core.
+	 *
+	 * @dataProvider data_guest_only_byline
+	 *
+	 * @param string $comment_type   Comment type.
+	 * @param bool   $by_post_author Whether the post author left the comment.
+	 * @param string $expected       Who is notified: post_author, guest or nobody.
+	 */
+	public function test_post_author_is_notified_when_no_coauthor_can_read_the_comment( string $comment_type, bool $by_post_author, string $expected ): void {
+		$editor = $this->create_editor( 'notif_guest_byline_editor' );
+		$guest  = $this->create_guest_author_with_email( 'notif_guest_byline', 'unlinked@example.com' );
+		$post   = $this->create_post( $editor );
+		$this->_cap->add_coauthors( $post->ID, array( $guest ) );
+
+		$this->assertSame( $editor->ID, (int) get_post( $post->ID )->post_author, 'The Editor must stay the post author.' );
+		$this->assertSame( array( $guest ), wp_list_pluck( get_coauthors( $post->ID ), 'user_login' ), 'The guest author must be the whole byline.' );
+
+		$sent_to = array();
+		add_filter(
+			'pre_wp_mail',
+			function ( $null, $atts ) use ( &$sent_to ) {
+				$sent_to[] = $atts['to'];
+				return true;
+			},
+			10,
+			2
+		);
+
+		$comment_id = $this->factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post->ID,
+				'comment_type'     => $comment_type,
+				'comment_approved' => 1,
+				'user_id'          => $by_post_author ? $editor->ID : 0,
+			)
+		);
+		wp_notify_postauthor( $comment_id );
+
+		$recipients = array(
+			'post_author' => array( $editor->user_email ),
+			'guest'       => array( 'unlinked@example.com' ),
+			'nobody'      => array(),
+		);
+		$this->assertSame( $recipients[ $expected ], $sent_to );
+	}
 }

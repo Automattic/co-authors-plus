@@ -175,6 +175,12 @@ if ( ! function_exists( 'wp_notify_postauthor' ) ) :
 			unset( $emails[ $author->user_email ] );
 		}
 
+		// No co-author is left to notify, so fall back to the post author, as core does.
+		$is_own = (int) $comment->user_id === (int) $post->post_author || get_current_user_id() === (int) $post->post_author;
+		if ( ! count( $emails ) && $author && ( $notify_author || ! $is_own ) && user_can( $author, $required_cap, $post->ID ) ) {
+			$emails[ $author->user_email ] = 0;
+		}
+
 		// If there's no email to send the comment to, bail, otherwise flip array back around for use below.
 		if ( ! count( $emails ) ) {
 			return false;
