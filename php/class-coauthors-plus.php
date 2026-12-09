@@ -173,6 +173,11 @@ class CoAuthors_Plus {
 
 		// REST API: Depending on user capabilities, hide author term description.
 		add_action( 'rest_prepare_author', array( $this, 'conditionally_hide_author_term_description' ) );
+		add_filter( 'rest_author_query', array( $this, 'filter_author_terms_orderby' ) );
+
+		// XML-RPC: Apply the same rule to author terms.
+		add_filter( 'xmlrpc_prepare_term', array( $this, 'conditionally_hide_xmlrpc_author_term_description' ) );
+		add_action( 'xmlrpc_call', array( $this, 'filter_xmlrpc_author_terms_orderby' ) );
 
 		// Add Co-Author select field to the Bulk Edit actions form.
 		add_action( 'bulk_edit_custom_box', array( $this, '_action_bulk_edit_custom_box' ), 10, 2 );
@@ -3547,14 +3552,7 @@ class CoAuthors_Plus {
 	 * @return WP_REST_Response $response Same response, possibly mutated to eliminate value of description.
 	 */
 	public function conditionally_hide_author_term_description( WP_REST_Response $response ): \WP_REST_Response {
-		// The description holds every co-author's email address, which core only
-		// shows to users who can list users.
-		$capability = apply_filters(
-			'coauthors_rest_view_description_cap',
-			'list_users'
-		);
-
-		if ( current_user_can( $capability ) ) {
+		if ( $this->current_user_can_view_author_term_description() ) {
 			return $response;
 		}
 
@@ -3569,6 +3567,66 @@ class CoAuthors_Plus {
 		$response->set_data( $data );
 
 		return $response;
+	}
+
+	/**
+	 * Remove the description from XML-RPC author terms for users who cannot view it.
+	 *
+	 * @param array $term Term data prepared for XML-RPC.
+	 * @return array
+	 */
+	public function conditionally_hide_xmlrpc_author_term_description( $term ) {
+		if ( $this->coauthor_taxonomy === $term['taxonomy'] && ! $this->current_user_can_view_author_term_description() ) {
+			unset( $term['description'] );
+		}
+
+		return $term;
+	}
+
+	/**
+	 * Order author terms by name, for users who cannot view the description they asked to order by.
+	 *
+	 * @param array $args Arguments for get_terms().
+	 * @return array
+	 */
+	public function filter_author_terms_orderby( $args ) {
+		if (
+			in_array( $this->coauthor_taxonomy, (array) ( $args['taxonomy'] ?? array() ), true )
+			&& is_string( $args['orderby'] ?? null )
+			&& 'description' === strtolower( $args['orderby'] )
+			&& ! $this->current_user_can_view_author_term_description()
+		) {
+			$args['orderby'] = 'name';
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Apply the author term order rule to the XML-RPC method that takes an order.
+	 *
+	 * @param string $method XML-RPC method being called.
+	 */
+	public function filter_xmlrpc_author_terms_orderby( $method ): void {
+		if ( 'wp.getTerms' === $method ) {
+			add_filter( 'get_terms_args', array( $this, 'filter_author_terms_orderby' ) );
+		}
+	}
+
+	/**
+	 * Whether the current user can view author term descriptions.
+	 *
+	 * @return bool
+	 */
+	private function current_user_can_view_author_term_description(): bool {
+		// The description holds every co-author's email address, which core only
+		// shows to users who can list users.
+		$capability = apply_filters(
+			'coauthors_rest_view_description_cap',
+			'list_users'
+		);
+
+		return current_user_can( $capability );
 	}
 
 	/**

@@ -138,7 +138,7 @@ Array of `user_nicename` values hidden from the co-author search results. Defaul
 
 ### `coauthors_rest_view_description_cap`
 
-Capability required to see the `description` of an author term in core's `/wp/v2/coauthors` responses. Defaults to `list_users` (`edit_posts` before 4.1.3). For users without it, the `description` key is removed from the response. Since 4.2.0 the endpoints themselves need `edit_posts`, so a capability below that has no effect. The term description holds the plugin's search index for the author, which can include the email address. This filter does not affect the `coauthors/v1` endpoints.
+Capability required to see the `description` of an author term in core's `/wp/v2/coauthors` and XML-RPC responses. Defaults to `list_users` (`edit_posts` before 4.1.3). For users without it, the `description` key is removed from the response, and terms requested in `description` order are returned in `name` order. Since 4.2.0 the endpoints themselves need `edit_posts`, so a capability below that has no effect. The term description holds the plugin's search index for the author, which can include the email address. This filter does not affect the `coauthors/v1` endpoints.
 
 - **Parameters:** `string $capability`
 - **File:** `php/class-coauthors-plus.php`
