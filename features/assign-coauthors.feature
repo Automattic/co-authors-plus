@@ -236,6 +236,50 @@ Feature: Co-authors can be assigned to posts from a post meta value
 		cap-author3
 		"""
 
+	Scenario: Append keeps a co-author whose login is another user's nicename
+		When I run `wp user create jsmith jsmith@example.com --role=author --porcelain`
+		And save STDOUT as {JOHN_ID}
+		And I run `wp user update {JOHN_ID} --user_nicename=john-smith`
+		And I run `wp user create namesake namesake@example.com --role=subscriber --porcelain`
+		And save STDOUT as {NAMESAKE_ID}
+		And I run `wp user update {NAMESAKE_ID} --user_nicename=jsmith`
+		And I run `wp user create author2 author2@example.com --role=author`
+		And I run `wp post create --post_title="Imported post" --post_status=publish --post_author={JOHN_ID} --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp post meta update {POST_ID} _original_import_author author2`
+		And I run `wp co-authors-plus assign-coauthors --append_coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-author2
+		cap-john-smith
+		"""
+		When I run `wp post get {POST_ID} --field=post_author`
+		Then STDOUT should be:
+		"""
+		{JOHN_ID}
+		"""
+
+	Scenario: Assign a user whose nicename starts with cap-
+		When I run `wp eval '$GLOBALS["coauthors_plus"]->guest_authors->create( array( "display_name" => "Ri", "user_login" => "ri" ) );'`
+		And I run `wp user create slee slee@example.com --role=author --porcelain`
+		And save STDOUT as {SLEE_ID}
+		And I run `wp user update {SLEE_ID} --user_nicename=cap-ri`
+		And I run `wp post create --post_title="Imported post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp post meta update {POST_ID} _original_import_author slee`
+		And I run `wp co-authors-plus assign-coauthors`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-cap-ri
+		"""
+		When I run `wp post get {POST_ID} --field=post_author`
+		Then STDOUT should be:
+		"""
+		{SLEE_ID}
+		"""
+
 	Scenario: Process only the given --post_type
 		When I run `wp user create author1 author1@example.com --role=author --porcelain`
 		And I run `wp post create --post_type=page --post_title="A page" --post_status=publish --porcelain`
