@@ -1307,18 +1307,16 @@ class CoAuthors_Plus {
 
 			$author_name_var = $query->get( 'author_name' );
 			if ( $author_name_var && is_string( $author_name_var ) ) {
-				$author_name = sanitize_title( $author_name_var );
+				$coauthor = $this->get_coauthor_by( 'user_nicename', sanitize_title( $author_name_var ) );
+				$terms    = $this->collect_coauthor_terms( $coauthor );
 			} else {
 				$author_data = get_userdata( $query->get( $this->coauthor_taxonomy ) );
 				if ( is_object( $author_data ) ) {
-					$author_name = $author_data->user_nicename;
+					$terms = $this->collect_user_terms( $author_data );
 				} else {
 					return $where;
 				}
 			}
-
-			$coauthor = $this->get_coauthor_by( 'user_nicename', $author_name );
-			$terms    = $this->collect_coauthor_terms( $coauthor );
 
 			// Whether to include the original 'post_author' value in the query.
 			// Don't include it if we're forcing guest authors, or it's obvious our query is for a guest author's posts
@@ -1421,6 +1419,26 @@ class CoAuthors_Plus {
 	}
 
 	/**
+	 * Collect the author terms for a user.
+	 *
+	 * Includes the terms their nicename finds, which can be a guest author's, as
+	 * well as those of the co-author they're credited as.
+	 *
+	 * @param WP_User $user The user.
+	 * @return WP_Term[] Array of taxonomy term objects.
+	 */
+	private function collect_user_terms( WP_User $user ): array {
+		$terms = array();
+		foreach ( array( $this->get_coauthor_by( 'user_nicename', $user->user_nicename ), $this->get_coauthor_for_user( $user ) ) as $coauthor ) {
+			foreach ( $this->collect_coauthor_terms( $coauthor ) as $term ) {
+				$terms[ $term->term_id ] = $term;
+			}
+		}
+
+		return array_values( $terms );
+	}
+
+	/**
 	 * Build SQL WHERE and HAVING clause fragments from taxonomy terms.
 	 *
 	 * Constructs the OR-chain of taxonomy conditions for the WHERE clause and
@@ -1488,12 +1506,7 @@ class CoAuthors_Plus {
 				continue;
 			}
 
-			$coauthor = $this->get_coauthor_by( 'user_nicename', $author_data->user_nicename );
-			if ( ! $coauthor ) {
-				continue;
-			}
-
-			$all_terms = array_merge( $all_terms, $this->collect_coauthor_terms( $coauthor ) );
+			$all_terms = array_merge( $all_terms, $this->collect_user_terms( $author_data ) );
 		}
 
 		if ( empty( $all_terms ) ) {
@@ -1851,7 +1864,7 @@ class CoAuthors_Plus {
 				// Restore from post_author so we never persist a termless post.
 				$user = get_userdata( $post->post_author );
 				if ( $user ) {
-					$this->add_coauthors( $post->ID, array( $user->user_nicename ) );
+					$this->add_coauthors( $post->ID, array( $this->get_coauthor_for_user( $user ) ) );
 				}
 			} else {
 				$this->add_coauthors( $post->ID, $terms );
@@ -1901,7 +1914,7 @@ class CoAuthors_Plus {
 			if ( 'trash' !== $post->post_status && ! $this->has_author_terms( $post_id ) ) {
 				$user = get_userdata( $post->post_author );
 				if ( $user ) {
-					$this->add_coauthors( $post_id, array( $user->user_nicename ) );
+					$this->add_coauthors( $post_id, array( $this->get_coauthor_for_user( $user ) ) );
 				}
 			}
 		}
@@ -1921,7 +1934,7 @@ class CoAuthors_Plus {
 	 * @param string
 	 */
 	public function add_coauthors( $post_id, $coauthors, $append = false, $query_type = 'user_nicename' ): bool {
-		global $current_user, $wpdb;
+		global $wpdb;
 
 		$post_id = (int) $post_id;
 		$insert  = false;
@@ -1965,7 +1978,8 @@ class CoAuthors_Plus {
 		// If no co-author is provided AND no co-authors are currently set, assign to current user - retain old ones otherwise.
 		if ( empty( $coauthors ) ) {
 			if ( empty( $existing_coauthors ) ) {
-				$coauthors = array( $current_user->user_login );
+				$user      = wp_get_current_user();
+				$coauthors = array( $user->exists() ? $this->get_coauthor_for_user( $user ) : '' );
 			} else {
 				$coauthors = $existing_coauthors;
 			}
@@ -2010,6 +2024,9 @@ class CoAuthors_Plus {
 			// A WP_Error is an object too, and its ->slug would blank the author.
 			if ( ! $kept_term && is_object( $term ) && ! is_wp_error( $term ) ) {
 				$author_name = $term->slug;
+			} elseif ( ! $kept_term && $author && ! $term ) {
+				// Their nicename could match another co-author's term.
+				$author_name = '';
 			}
 
 			// A co-author whose term is being kept isn't given a second one. A nicename doesn't identify
@@ -2102,15 +2119,16 @@ class CoAuthors_Plus {
 				$post_ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM $wpdb->posts WHERE post_author = %d", $delete_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk reassignment during user deletion, result changes on each call.
 
 				if ( $post_ids ) {
+					$reassign_coauthor = $this->get_coauthor_for_user( $reassign_user );
 					foreach ( $post_ids as $post_id ) {
-						$this->add_coauthors( $post_id, array( $reassign_user->user_nicename ), true );
+						$this->add_coauthors( $post_id, array( $reassign_coauthor ), true );
 					}
 				}
 			}
 		}
 
 		$delete_user = get_user_by( 'id', $delete_id );
-		if ( is_object( $delete_user ) && ! $this->shares_term_with_unlinked_guest_author( $delete_user ) ) {
+		if ( is_object( $delete_user ) ) {
 			// Delete term
 			$term = $this->get_author_term( $delete_user );
 			if ( $term ) {
@@ -2132,27 +2150,61 @@ class CoAuthors_Plus {
 	}
 
 	/**
-	 * Whether a user's author term is also the term of a guest author not linked to them.
+	 * Get the co-author a user is credited as: their linked guest author, or else the user.
 	 *
-	 * A term slug comes from a nicename, so a user and a guest author with the same
-	 * nicename share a term.
+	 * A nicename is only unique among users, so looking it up can find a guest
+	 * author who isn't this user.
 	 *
 	 * @param WP_User $user The user.
-	 * @return bool Whether the term belongs to that guest author.
+	 * @return object The co-author.
 	 */
-	private function shares_term_with_unlinked_guest_author( WP_User $user ): bool {
+	private function get_coauthor_for_user( WP_User $user ) {
+		$coauthor = $this->get_coauthor_by( 'user_nicename', $user->user_nicename );
+		if ( $coauthor && $this->extract_wp_user_id( $coauthor ) === $user->ID ) {
+			return $coauthor;
+		}
+
+		$guest_author = $this->get_coauthor_by( 'linked_account', $user->user_login );
+
+		if ( $guest_author ) {
+			return $guest_author;
+		}
+
+		$user->type = 'wpuser';
+
+		return $user;
+	}
+
+	/**
+	 * Whether a nicename belongs to a guest author who isn't linked to a user.
+	 *
+	 * @param string  $nicename The nicename.
+	 * @param WP_User $user     The user.
+	 * @return bool
+	 */
+	private function is_other_guest_authors_nicename( string $nicename, WP_User $user ): bool {
 		if ( ! $this->is_guest_authors_enabled() ) {
 			return false;
 		}
 
-		// A guest author whose nicename starts with 'cap-' can have either post_name,
-		// and the two share a cache key with the nicename lookup, so skip the cache.
-		foreach ( array( Prefix::prefix_slug( $user->user_nicename ), $user->user_nicename ) as $post_name ) {
-			$guest_author = $this->guest_authors->get_guest_author_by( 'post_name', $post_name, true );
+		$guest_authors = array();
 
+		if ( Prefix::slug_has_prefix( $nicename ) ) {
+			// The guest author can have either post_name. Their cached lookups share a key, so find the posts instead.
+			foreach ( array( Prefix::prefix_slug( $nicename ), $nicename ) as $post_name ) {
+				$post = get_page_by_path( $post_name, OBJECT, $this->guest_authors->post_type );
+				if ( $post ) {
+					$guest_authors[] = $this->guest_authors->get_guest_author_by( 'ID', $post->ID );
+				}
+			}
+		} else {
+			$guest_authors[] = $this->guest_authors->get_guest_author_by( 'user_nicename', $nicename );
+		}
+
+		foreach ( $guest_authors as $guest_author ) {
 			if (
 				is_object( $guest_author )
-				&& $guest_author->user_nicename === $user->user_nicename
+				&& $guest_author->user_nicename === $nicename
 				&& ( $guest_author->linked_account ?? '' ) !== $user->user_login
 			) {
 				return true;
@@ -2249,15 +2301,8 @@ class CoAuthors_Plus {
 			return $count;
 		}
 
-		$coauthor = $this->get_coauthor_by( 'user_nicename', $user->user_nicename );
-
-		// Return $count if no co-author exists.
-		if ( ! is_object( $coauthor ) ) {
-			return $count;
-		}
-
 		// A linked user and guest author are one person, who may have one term or two.
-		$terms = $this->collect_coauthor_terms( $coauthor );
+		$terms = $this->collect_user_terms( $user );
 
 		if ( ! $terms ) {
 			return $count;
@@ -3034,6 +3079,20 @@ class CoAuthors_Plus {
 			return false;
 		}
 
+		// A user with the same nicename as a guest author has an unprefixed term instead, with their login as its name.
+		if (
+			$term
+			&& $coauthor instanceof WP_User
+			&& (
+				$this->is_other_guest_authors_nicename( Prefix::strip_slug_prefix( $term->slug ), $coauthor )
+				|| ( $term->slug === $coauthor->user_nicename && $this->is_other_guest_authors_nicename( $term->slug, $coauthor ) )
+			)
+		) {
+			$own_term = Prefix::slug_has_prefix( $coauthor->user_nicename ) ? false : get_term_by( 'slug', $coauthor->user_nicename, $this->coauthor_taxonomy );
+
+			return $own_term && $own_term->term_id !== $term->term_id && $own_term->name === $coauthor->user_login ? $own_term : false;
+		}
+
 		return $term;
 	}
 
@@ -3056,17 +3115,30 @@ class CoAuthors_Plus {
 			$coauthor = $this->get_coauthor_by( 'user_nicename', $nicename );
 			$user     = $coauthor instanceof WP_User ? $coauthor : ( $coauthor->wp_user ?? null );
 
+			// A guest author with a prefixed term can share a nicename with the user whose unprefixed term this is.
+			$is_owner_known = $coauthor && ( $nicename !== $term->slug || $this->owns_author_term( $coauthor, $term ) );
+
 			// The term name is its owner's login. Checking it avoids the uncached user lookup below.
-			if ( $coauthor && ( ! $user || $user->user_login === $term->name || ( $user !== $coauthor && $coauthor->user_nicename === $nicename ) ) ) {
+			if ( $is_owner_known && ( ! $user || $user->user_login === $term->name || ( $user !== $coauthor && $coauthor->user_nicename === $nicename ) ) ) {
 				return $coauthor;
 			}
 
-			// It could instead be the unprefixed term of a user whose nicename starts with 'cap-'.
+			// It could instead be a user's unprefixed term.
 			$user = get_user_by( 'slug', $term->slug );
-			return $user && $this->owns_author_term( $user, $term )
-				? $this->get_coauthor_by( 'user_nicename', $term->slug )
-				: $coauthor;
-		}
+			if ( $user && $this->owns_author_term( $user, $term ) ) {
+				return $this->get_coauthor_for_user( $user );
+			}
+
+			// A user's unprefixed term isn't the guest author's once the user's nicename changes.
+			if ( ! $is_owner_known && $coauthor && ! $coauthor instanceof WP_User ) {
+				$named_user = get_user_by( 'login', $term->name );
+				if ( sanitize_title( $term->name ) !== $nicename || ( $named_user && $named_user->ID !== $this->extract_wp_user_id( $coauthor ) ) ) {
+					return false;
+				}
+			}
+
+			return $coauthor;
+		}//end if
 
 		// A doubled prefix means the co-author's own user_nicename starts with
 		// 'cap-'. e.g. "Cap Ri" -> "cap-cap-ri". So cap-cap-ri is never ri's term.
@@ -3130,6 +3202,18 @@ class CoAuthors_Plus {
 			}
 		} else {
 			$coauthor_slug = Prefix::prefix_slug( $coauthor->user_nicename );
+
+			// The prefixed slug is for the guest author with the same nicename. Without it, they have the unprefixed
+			// one, and a 'cap-' one is for someone else.
+			if ( $coauthor instanceof WP_User && $this->is_other_guest_authors_nicename( $coauthor->user_nicename, $coauthor ) ) {
+				$prefixed_term = get_term_by( 'slug', $coauthor_slug, $this->coauthor_taxonomy );
+				$coauthor_slug = $coauthor->user_nicename;
+
+				if ( ! $prefixed_term || Prefix::slug_has_prefix( $coauthor_slug ) || get_term_by( 'slug', $coauthor_slug, $this->coauthor_taxonomy ) ) {
+					return false;
+				}
+			}
+
 			$args          = array(
 				'slug'        => $coauthor_slug,
 				'description' => $term_description,
@@ -3140,7 +3224,7 @@ class CoAuthors_Plus {
 			if ( is_wp_error( $new_term ) ) {
 				return $new_term;
 			}
-		}
+		}//end if
 		wp_cache_delete( 'author-term-' . $coauthor->user_nicename, 'co-authors-plus' );
 		return $this->get_author_term( $coauthor );
 	}
@@ -3166,7 +3250,7 @@ class CoAuthors_Plus {
 		if ( ! $user ) {
 			return;
 		}
-		if ( $this->get_author_term( $user ) && ! $this->shares_term_with_unlinked_guest_author( $user ) ) {
+		if ( $this->get_author_term( $user ) ) {
 			$this->update_author_term( $user );
 		}
 	}
