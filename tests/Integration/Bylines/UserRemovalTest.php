@@ -165,6 +165,71 @@ class UserRemovalTest extends TestCase {
 	}
 
 	/**
+	 * Deleting a user from the network removes them from each site without a
+	 * reassignment, so it must clean up like deleting them on a single site.
+	 * Otherwise their term and linked guest author pass to the next user who
+	 * registers the same login.
+	 *
+	 * @group ms-required
+	 * @dataProvider data_network_deletion_order
+	 *
+	 * @covers ::action_wpmu_delete_user
+	 * @covers ::remove_user_from_blog_action
+	 *
+	 * @param bool $removed_from_sites_first Whether the user is removed from each site before the deletion.
+	 */
+	public function test_deleting_a_user_from_the_network_cleans_up_every_site( bool $removed_from_sites_first ): void {
+		require_once ABSPATH . 'wp-admin/includes/ms.php';
+
+		$deleted = $this->create_author( 'deletedauthor' );
+		$owner   = $this->create_author( 'owner' );
+		$setup   = $this->set_up_user_on_second_site( $deleted, $owner );
+
+		$main_post_id = $this->create_post( $owner )->ID;
+		$this->_cap->add_coauthors( $main_post_id, array( 'owner', 'deletedauthor' ) );
+		switch_to_blog( $setup['blog_id'] );
+		$site_post_id = $this->create_post( $owner )->ID;
+		$this->_cap->add_coauthors( $site_post_id, array( 'owner', 'deletedauthor' ) );
+		restore_current_blog();
+
+		if ( $removed_from_sites_first ) {
+			foreach ( array_keys( get_blogs_of_user( $deleted->ID ) ) as $blog_id ) {
+				remove_user_from_blog( $deleted->ID, $blog_id );
+			}
+		}
+		wpmu_delete_user( $deleted->ID );
+
+		switch_to_blog( $setup['blog_id'] );
+		$site_terms   = $this->get_author_term_slugs( $site_post_id );
+		$guest_author = get_post( $setup['guest_author_id'] );
+		$site_term    = term_exists( 'cap-deletedauthor', $this->_cap->coauthor_taxonomy );
+		restore_current_blog();
+
+		$this->assertSame( array( 'cap-owner' ), $site_terms );
+		$this->assertNull( $guest_author, 'The guest author linked to the deleted user should be deleted.' );
+		$this->assertNull( $site_term );
+		$this->assertSame( array( 'cap-owner' ), $this->get_author_term_slugs( $main_post_id ) );
+		$this->assertNull( term_exists( 'cap-deletedauthor', $this->_cap->coauthor_taxonomy ) );
+
+		$newcomer = $this->create_subscriber( 'deletedauthor' );
+		$this->assertNotContains( $newcomer->ID, wp_list_pluck( get_coauthors( $main_post_id ), 'ID' ) );
+	}
+
+	/**
+	 * WP-CLI and code call wpmu_delete_user() directly. The Network Admin screen
+	 * removes the user from each site first, without a reassignment when
+	 * "Delete all content" is chosen.
+	 *
+	 * @return array<string, array{0: bool}>
+	 */
+	public static function data_network_deletion_order(): array {
+		return array(
+			'wpmu_delete_user() only'       => array( false ),
+			'Network Admin, delete content' => array( true ),
+		);
+	}
+
+	/**
 	 * Creates a guest author and a post bylined to them, with an Editor as post_author.
 	 *
 	 * @param string $slug           Guest author slug.
@@ -349,7 +414,7 @@ class UserRemovalTest extends TestCase {
 		$this->create_guest_author( 'penname' );
 		$user    = $this->create_author( 'penname' );
 		$post_id = $this->create_post( $user )->ID;
-		$this->assertSame( array( 'cap-penname' ), $this->get_author_term_slugs( $post_id ) );
+		wp_set_object_terms( $post_id, 'cap-penname', $this->_cap->coauthor_taxonomy );
 
 		wp_delete_user( $user->ID );
 

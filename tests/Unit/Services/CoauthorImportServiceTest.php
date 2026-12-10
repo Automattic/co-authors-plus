@@ -13,6 +13,7 @@ use Automattic\CoAuthorsPlus\Services\Coauthor_Assignment_Service;
 use Automattic\CoAuthorsPlus\Services\Coauthor_Import_Service;
 use Automattic\CoAuthorsPlus\Services\Guest_Author_Service;
 use Automattic\CoAuthorsPlus\Tests\Unit\TestCase;
+use CoAuthors_Plus;
 use Brain\Monkey\Functions;
 use InvalidArgumentException;
 use Mockery;
@@ -29,6 +30,11 @@ final class CoauthorImportServiceTest extends TestCase {
 	 */
 	private $mocks = array();
 
+	protected function tear_down(): void {
+		unset( $GLOBALS['coauthors_plus'] );
+		parent::tear_down();
+	}
+
 	/**
 	 * Build a service with mocked collaborators.
 	 *
@@ -39,6 +45,10 @@ final class CoauthorImportServiceTest extends TestCase {
 			'guests'      => Mockery::mock( Guest_Author_Service::class ),
 			'assignments' => Mockery::mock( Coauthor_Assignment_Service::class ),
 		);
+
+		$coauthors_plus = Mockery::mock( CoAuthors_Plus::class );
+		$coauthors_plus->shouldReceive( 'supported_post_types' )->andReturn( array( 'post', 'page' ) );
+		$GLOBALS['coauthors_plus'] = $coauthors_plus; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- Stands in for the plugin instance.
 
 		return new Coauthor_Import_Service( $this->mocks['guests'], $this->mocks['assignments'] );
 	}
@@ -158,6 +168,83 @@ final class CoauthorImportServiceTest extends TestCase {
 
 		$this->assertSame( 1, $summary['posts_not_found'] );
 		$this->assertSame( 0, $summary['posts_linked'] );
+	}
+
+	/**
+	 * A slug that more than one post has does not identify a post, so the
+	 * reference is reported and no byline is changed.
+	 *
+	 * @dataProvider data_dry_run
+	 *
+	 * @param bool $dry_run Whether to preview the import.
+	 */
+	public function test_it_skips_a_slug_that_more_than_one_post_has( bool $dry_run ): void {
+		$service = $this->service();
+
+		$this->mocks['guests']->shouldReceive( 'find_by' )->andReturn( (object) array( 'user_nicename' => 'jane-doe' ) );
+		$this->mocks['assignments']->shouldReceive( 'nicenames_for_post' )->andReturn( array() );
+		$this->mocks['assignments']->shouldNotReceive( 'add_at_position' );
+		Functions\when( 'get_posts' )->justReturn( array( 100, 101 ) );
+
+		$summary = $service->import(
+			array(
+				'guest_authors' => array(
+					$this->entry( 'jane-doe', array( array( 'post_slug' => 'hello' ) ) ),
+				),
+			),
+			$dry_run
+		);
+
+		$this->assertSame( 0, $summary['posts_linked'] );
+		$this->assertSame( 0, $summary['posts_not_found'] );
+		$this->assertSame( array( 'Skipped "hello": more than one post has that slug, including IDs 100 and 101.' ), $summary['warnings'] );
+	}
+
+	/**
+	 * @dataProvider data_dry_run
+	 *
+	 * @param bool $dry_run Whether to preview the import.
+	 */
+	public function test_it_skips_a_post_type_that_is_not_enabled( bool $dry_run ): void {
+		$service = $this->service();
+
+		$this->mocks['guests']->shouldReceive( 'find_by' )->andReturn( (object) array( 'user_nicename' => 'jane-doe' ) );
+		$this->mocks['assignments']->shouldReceive( 'nicenames_for_post' )->andReturn( array() );
+		$this->mocks['assignments']->shouldNotReceive( 'add_at_position' );
+		Functions\when( 'get_posts' )->justReturn( array( 100 ) );
+
+		$summary = $service->import(
+			array(
+				'guest_authors' => array(
+					$this->entry(
+						'jane-doe',
+						array(
+							array(
+								'post_slug' => 'hello',
+								'post_type' => 'attachment',
+							),
+						)
+					),
+				),
+			),
+			$dry_run
+		);
+
+		$this->assertSame( 0, $summary['posts_linked'] );
+		$this->assertSame( 0, $summary['posts_not_found'] );
+		$this->assertSame( array( 'Skipped "hello": Co-Authors Plus is not enabled for the post type "attachment".' ), $summary['warnings'] );
+	}
+
+	/**
+	 * Data provider for tests that cover real and dry runs.
+	 *
+	 * @return array<string, array<int, bool>>
+	 */
+	public static function data_dry_run(): array {
+		return array(
+			'real run' => array( false ),
+			'dry run'  => array( true ),
+		);
 	}
 
 	/**
