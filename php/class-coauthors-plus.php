@@ -3671,14 +3671,16 @@ class CoAuthors_Plus {
 	 * @return array $updated The updated post IDs, unchanged.
 	 */
 	public function action_bulk_edit_update_coauthors( array $updated, array $postarr ): array {
-		if ( empty( $postarr['coauthors'] ) || ! $this->is_post_type_enabled( $postarr['post_type'] ) || ! $this->current_user_can_set_authors( $postarr['post_type'] ) ) {
+		if ( empty( $postarr['coauthors'] ) ) {
 			return $updated;
 		}
 
 		$coauthors = array_map( 'sanitize_title', (array) $postarr['coauthors'] );
 
 		foreach ( $updated as $post_id ) {
-			if ( current_user_can( 'edit_post', $post_id ) ) {
+			// The form's post type is only what the list table showed; check each post's own.
+			$post_type = get_post_type( $post_id );
+			if ( $this->is_post_type_enabled( $post_type ) && $this->current_user_can_set_authors( $post_type ) && current_user_can( 'edit_post', $post_id ) ) {
 				$this->add_coauthors( $post_id, $coauthors );
 			}
 		}
