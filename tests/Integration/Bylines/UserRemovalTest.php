@@ -171,11 +171,14 @@ class UserRemovalTest extends TestCase {
 	 * registers the same login.
 	 *
 	 * @group ms-required
+	 * @dataProvider data_network_deletion_order
 	 *
 	 * @covers ::action_wpmu_delete_user
 	 * @covers ::remove_user_from_blog_action
+	 *
+	 * @param bool $removed_from_sites_first Whether the user is removed from each site before the deletion.
 	 */
-	public function test_deleting_a_user_from_the_network_cleans_up_every_site(): void {
+	public function test_deleting_a_user_from_the_network_cleans_up_every_site( bool $removed_from_sites_first ): void {
 		require_once ABSPATH . 'wp-admin/includes/ms.php';
 
 		$deleted = $this->create_author( 'deletedauthor' );
@@ -189,6 +192,11 @@ class UserRemovalTest extends TestCase {
 		$this->_cap->add_coauthors( $site_post_id, array( 'owner', 'deletedauthor' ) );
 		restore_current_blog();
 
+		if ( $removed_from_sites_first ) {
+			foreach ( array_keys( get_blogs_of_user( $deleted->ID ) ) as $blog_id ) {
+				remove_user_from_blog( $deleted->ID, $blog_id );
+			}
+		}
 		wpmu_delete_user( $deleted->ID );
 
 		switch_to_blog( $setup['blog_id'] );
@@ -205,6 +213,20 @@ class UserRemovalTest extends TestCase {
 
 		$newcomer = $this->create_subscriber( 'deletedauthor' );
 		$this->assertNotContains( $newcomer->ID, wp_list_pluck( get_coauthors( $main_post_id ), 'ID' ) );
+	}
+
+	/**
+	 * WP-CLI and code call wpmu_delete_user() directly. The Network Admin screen
+	 * removes the user from each site first, without a reassignment when
+	 * "Delete all content" is chosen.
+	 *
+	 * @return array<string, array{0: bool}>
+	 */
+	public static function data_network_deletion_order(): array {
+		return array(
+			'wpmu_delete_user() only'       => array( false ),
+			'Network Admin, delete content' => array( true ),
+		);
 	}
 
 	/**

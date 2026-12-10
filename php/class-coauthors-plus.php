@@ -81,6 +81,13 @@ class CoAuthors_Plus {
 	private $network_deleted_user_ids = array();
 
 	/**
+	 * Sites each user was removed from without a reassignment in this request.
+	 *
+	 * @var array<int, int[]>
+	 */
+	private $sites_removed_from_without_reassign = array();
+
+	/**
 	 * @var CoAuthors_Guest_Authors
 	 */
 	public $guest_authors;
@@ -2141,9 +2148,14 @@ class CoAuthors_Plus {
 	 * @param int $reassign ID of the user to reassign posts to, or 0.
 	 */
 	public function remove_user_from_blog_action( $user_id, $blog_id, $reassign = 0 ): void {
-		if ( $reassign || isset( $this->network_deleted_user_ids[ (int) $user_id ] ) ) {
+		$user_id = (int) $user_id;
+		if ( $reassign || isset( $this->network_deleted_user_ids[ $user_id ] ) ) {
 			$this->delete_user_action( $user_id, $reassign );
+			return;
 		}
+
+		// Kept in case the user is deleted from the network next, as the Network Admin screen does.
+		$this->sites_removed_from_without_reassign[ $user_id ][] = (int) $blog_id;
 	}
 
 	/**
@@ -2153,12 +2165,25 @@ class CoAuthors_Plus {
 	 * reassignment and never fires `delete_user`, so remove_user_from_blog_action()
 	 * needs to know the removal is a deletion.
 	 *
+	 * The Network Admin screen removes the user from each site first, before
+	 * calling wpmu_delete_user(). Sites they were removed from without a
+	 * reassignment in this request are cleaned up here.
+	 *
 	 * @since 4.2.3
 	 *
 	 * @param int $user_id ID of the user being deleted.
 	 */
 	public function action_wpmu_delete_user( $user_id ): void {
-		$this->network_deleted_user_ids[ (int) $user_id ] = true;
+		$user_id = (int) $user_id;
+
+		$this->network_deleted_user_ids[ $user_id ] = true;
+
+		foreach ( $this->sites_removed_from_without_reassign[ $user_id ] ?? array() as $blog_id ) {
+			switch_to_blog( $blog_id );
+			$this->delete_user_action( $user_id );
+			restore_current_blog();
+		}
+		unset( $this->sites_removed_from_without_reassign[ $user_id ] );
 	}
 
 	/**
