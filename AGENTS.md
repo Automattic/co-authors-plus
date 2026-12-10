@@ -88,12 +88,11 @@ npm run test:e2e           # Run Playwright E2E tests (requires wp-env and npm r
 
 ## Conventions
 
-Follow the standards documented in `~/code/plugin-standards/` for full details. Key points:
+See `CONTRIBUTING.md` for setup, checks and the contribution workflow. Key points:
 
-- **Commits**: Use the `/commit` skill. Favour explaining "why" over "what".
-- **PRs**: Use the `/pr` skill. Merge with a merge commit; squash and rebase merging are disabled on this repo.
-- **Branch naming**: `feature/description`, `fix/description` from `develop`.
-- **Testing**: Unit tests for logic that doesn't need WordPress, using the `TestCase` base class in `tests/Unit/`. Integration tests for WordPress-dependent behaviour, using the `TestCase` base class in `tests/Integration/`. Behat for WP-CLI acceptance testing.
+- **Commits**: Every commit must be signed; `develop` and `main` reject unsigned commits. Use a [Conventional Commits](https://www.conventionalcommits.org/) prefix (`fix:`, `feat:`, `test:`, `docs:`, `ci:`, `chore:` and so on) with an imperative subject of about 50 characters, and a body that explains why the change was needed rather than what changed. One concern per commit.
+- **PRs**: Open against `develop`. The title describes the outcome in sentence case, without a conventional commit prefix. The description explains the problem first, then how the PR solves it. PRs land as merge commits (squash and rebase merging are disabled), so every commit message reaches `develop` as written.
+- **Testing**: Unit tests for logic that doesn't need WordPress, using the `TestCase` base class in `tests/Unit/`. Integration tests for WordPress-dependent behavior, using the `TestCase` base class in `tests/Integration/`. Behat for WP-CLI acceptance testing.
 - **Code style**: WordPress coding standards via PHPCS. Tabs for indentation.
 - **i18n**: All user-facing strings must use the `co-authors-plus` text domain.
 
@@ -110,7 +109,7 @@ Follow the standards documented in `~/code/plugin-standards/` for full details. 
 
 - Do not edit WordPress core files or bundled dependencies in `vendor/`.
 - Run `composer cs` before committing. CI will reject code standard violations.
-- Integration tests require `npx wp-env start` running first.
+- Integration tests require `npx --no wp-env start` running first. Run `npm ci` before it, so `npx` uses the `@wordpress/env` pinned in `package.json`. Always keep `--no`: without an installed `@wordpress/env`, plain `npx wp-env` fetches the unrelated `wp-env` package from npm.
 - **Template tags are public API**: Functions in `template-tags.php` (`coauthors()`, `get_coauthors()`, `coauthors_posts_links()`, etc.) are used by themes in production. Do not rename, remove, or change their signatures without a deprecation cycle.
 - **Coauthor term ordering is significant**: The plugin maintains term order for coauthors. Bulk edits or direct term manipulation can reset ordering.
 - **Guest author deletion**: When a guest author is deleted, posts need reassignment. The plugin handles this via `delete_user_action`, but test carefully.

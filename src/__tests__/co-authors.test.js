@@ -56,9 +56,10 @@ vi.mock( '../components/author-selection', () => ( {
 	},
 } ) );
 
+let selectedAuthors = [];
 vi.mock( '../hooks/use-coauthor-details', () => ( {
 	__esModule: true,
-	default: () => ( { authors: [], isLoading: false } ),
+	default: () => ( { authors: selectedAuthors, isLoading: false } ),
 } ) );
 
 /**
@@ -222,6 +223,67 @@ describe( 'CoAuthors author search', () => {
 		} );
 
 		expect( comboboxProps.options ).toStrictEqual( [] );
+	} );
+} );
+
+describe( 'CoAuthors search request', () => {
+	beforeEach( () => {
+		vi.useFakeTimers();
+		apiFetch.mockResolvedValue( [] );
+		useDispatch.mockReturnValue( { editPost: vi.fn() } );
+		useSelect.mockReturnValue( {
+			coauthorTermIdsKey: '1,2,3',
+			hasResolvedPost: true,
+		} );
+	} );
+
+	afterEach( () => {
+		selectedAuthors = [];
+		vi.runOnlyPendingTimers();
+		vi.useRealTimers();
+		vi.clearAllMocks();
+	} );
+
+	const lastParams = () => {
+		const { path } = apiFetch.mock.calls.at( -1 )[ 0 ];
+		return Object.fromEntries(
+			new URL( path, 'http://localhost' ).searchParams
+		);
+	};
+
+	it( 'sends each selected slug whole, in one parameter', async () => {
+		const slugs = [
+			'ada',
+			'%e5%b1%b1%e7%94%b0',
+			'q%26a%3d1%2f2%3f3%234',
+			'q&a=1/2?3#4',
+		];
+		selectedAuthors = slugs.map( ( value ) => ( { value } ) );
+
+		render( <CoAuthors /> );
+		await act( async () => {} );
+
+		expect( lastParams() ).toStrictEqual( {
+			q: '',
+			existing_authors: slugs.join( ',' ),
+		} );
+	} );
+
+	it( 'sends the search text whole, in one parameter', async () => {
+		render( <CoAuthors /> );
+		await act( async () => {} );
+
+		act( () => {
+			comboboxProps.onFilterValueChange( 'R&D = 100% #1 山田' );
+		} );
+		await act( async () => {
+			vi.advanceTimersByTime( 500 );
+		} );
+
+		expect( lastParams() ).toStrictEqual( {
+			q: 'R&D = 100% #1 山田',
+			existing_authors: '',
+		} );
 	} );
 } );
 

@@ -138,7 +138,7 @@ Array of `user_nicename` values hidden from the co-author search results. Defaul
 
 ### `coauthors_rest_view_description_cap`
 
-Capability required to see the `description` of an author term in core's `/wp/v2/coauthors` responses. Defaults to `list_users` (`edit_posts` before 4.1.3). For users without it, the `description` key is removed from the response. Since 4.2.0 the endpoints themselves need `edit_posts`, so a capability below that has no effect. The term description holds the plugin's search index for the author, which can include the email address. This filter does not affect the `coauthors/v1` endpoints.
+Capability required to see the `description` of an author term in core's `/wp/v2/coauthors` and XML-RPC responses. Defaults to `list_users` (`edit_posts` before 4.1.3). For users without it, the `description` key is removed from the response, and terms requested in `description` order are returned in `name` order. Since 4.2.0 the endpoints themselves need `edit_posts`, so a capability below that has no effect. The term description holds the plugin's search index for the author, which can include the email address. This filter does not affect the `coauthors/v1` endpoints.
 
 - **Parameters:** `string $capability`
 - **File:** `php/class-coauthors-plus.php`
@@ -362,14 +362,14 @@ Fires while rendering a custom column for a guest author row.
 
 ### `coauthors_post_list_pluck_field`
 
-The field used to compare existing co-authors when new ones are added to a post. Defaults to `user_login`. Deprecated in 4.0 when used during a REST save, although REST saves replace co-authors rather than adding to them, so it doesn't run there. Other save paths aren't affected. See [Upgrading to 4.0](./upgrading-to-4.0.md#filters-deprecated-on-rest-saves).
+The field used to look up a post's existing co-authors when new ones are added to it. Defaults to `user_login`, which keeps the existing co-authors as they are without looking them up. Any other field is read from each existing co-author, and the value is looked up as if it had been passed to `add_coauthors()`. Deprecated in 4.0 when used during a REST save, although REST saves replace co-authors rather than adding to them, so it doesn't run there. Other save paths aren't affected. See [Upgrading to 4.0](./upgrading-to-4.0.md#filters-deprecated-on-rest-saves).
 
 - **Parameters:** `string $field`
 - **File:** `php/class-coauthors-plus.php`
 
 ### `coauthors_post_get_coauthor_by_field`
 
-The field used to look up each co-author passed to `add_coauthors()`. Defaults to the function's `$query_type` argument, `user_nicename` unless the caller passes another. Deprecated in 4.0 when used during a REST save, where co-authors are always passed as author term slugs. Other save paths aren't affected. See [Upgrading to 4.0](./upgrading-to-4.0.md#filters-deprecated-on-rest-saves).
+The field used to look up each co-author passed to `add_coauthors()`. Defaults to the function's `$query_type` argument, `user_nicename` unless the caller passes another. The returned field isn't used for existing author terms or co-authors that have already been found, so it has no effect on REST saves, on a user's default byline, on reassigning a deleted user's posts, on `assign-coauthors`, `assign-user-to-coauthor` or `swap-coauthors`, or on the existing byline in `import-coauthors`. Nor does it affect a post's existing co-authors when new ones are added to it, unless `coauthors_post_list_pluck_field` returns a field other than its default. Deprecated in 4.0 when used during a REST save. Other save paths aren't deprecated. See [Upgrading to 4.0](./upgrading-to-4.0.md#filters-deprecated-on-rest-saves).
 
 - **Parameters:** `string $field`, `string $author_name`
 - **File:** `php/class-coauthors-plus.php`
