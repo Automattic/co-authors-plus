@@ -276,7 +276,8 @@ test.describe( 'Rebuilding the byline outside the block editor', () => {
 		await input.pressSequentially( 'cleo' );
 		await page.locator( 'ul.ui-autocomplete:visible li' ).click();
 
-		await expect( tags( page ).nth( 1 ) ).toHaveText( name );
+		// Core sends names encoded; raw markup is reduced to its text.
+		await expect( tags( page ).nth( 1 ) ).toHaveText( 'Evil' );
 		await expect(
 			tags( page ).nth( 1 ).locator( 'img:not(.coauthor-gravatar)' )
 		).toHaveCount( 0 );
