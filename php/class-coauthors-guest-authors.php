@@ -27,6 +27,13 @@ class CoAuthors_Guest_Authors {
 	public static $cache_group = 'coauthors-plus-guest-authors';
 
 	/**
+	 * Guest authors being deleted by wp_delete_post(), keyed by post ID.
+	 *
+	 * @var array<int, object>
+	 */
+	private $guest_authors_being_deleted = array();
+
+	/**
 	 * Register the Guest Authors hooks and the guest author post type.
 	 *
 	 * Called from the composition root after construction so that creating an
@@ -76,6 +83,7 @@ class CoAuthors_Guest_Authors {
 
 		// Core's delete paths call wp_delete_post() without going through delete().
 		add_action( 'before_delete_post', array( $this, 'action_before_delete_post' ) );
+		add_action( 'deleted_post', array( $this, 'action_deleted_post' ) );
 
 		// Modify the messages that appear when saving or creating
 		add_filter( 'post_updated_messages', array( $this, 'filter_post_updated_messages' ) );
@@ -1437,15 +1445,38 @@ class CoAuthors_Guest_Authors {
 	}
 
 	/**
-	 * Empty a guest author's lookup caches before its post and meta are deleted.
+	 * Note a guest author's profile while its post and meta still exist.
 	 *
 	 * @since 4.2.3
 	 *
 	 * @param int $post_id Post ID.
 	 */
 	public function action_before_delete_post( $post_id ): void {
-		if ( get_post_type( $post_id ) === $this->post_type ) {
-			$this->delete_guest_author_cache( $post_id );
+		if ( get_post_type( $post_id ) !== $this->post_type ) {
+			return;
+		}
+
+		$guest_author = $this->get_guest_author_by( 'ID', $post_id, true );
+		if ( $guest_author ) {
+			$this->guest_authors_being_deleted[ (int) $post_id ] = $guest_author;
+		}
+	}
+
+	/**
+	 * Empty a deleted guest author's lookup caches.
+	 *
+	 * This runs once the post is gone, because code hooked into the deletion
+	 * can look the guest author up again and cache it.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function action_deleted_post( $post_id ): void {
+		$post_id = (int) $post_id;
+		if ( isset( $this->guest_authors_being_deleted[ $post_id ] ) ) {
+			$this->delete_guest_author_cache( $this->guest_authors_being_deleted[ $post_id ] );
+			unset( $this->guest_authors_being_deleted[ $post_id ] );
 		}
 	}
 
