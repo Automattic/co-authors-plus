@@ -27,6 +27,13 @@ class CoAuthors_Guest_Authors {
 	public static $cache_group = 'coauthors-plus-guest-authors';
 
 	/**
+	 * Guest authors being deleted by wp_delete_post(), keyed by post ID.
+	 *
+	 * @var array<int, object>
+	 */
+	private $guest_authors_being_deleted = array();
+
+	/**
 	 * Register the Guest Authors hooks and the guest author post type.
 	 *
 	 * Called from the composition root after construction so that creating an
@@ -73,6 +80,10 @@ class CoAuthors_Guest_Authors {
 
 		// Empty associated caches when the guest author profile is updated
 		add_filter( 'update_post_metadata', array( $this, 'filter_update_post_metadata' ), 10, 5 );
+
+		// Core's delete paths call wp_delete_post() without going through delete().
+		add_action( 'before_delete_post', array( $this, 'action_before_delete_post' ) );
+		add_action( 'deleted_post', array( $this, 'action_deleted_post' ) );
 
 		// Modify the messages that appear when saving or creating
 		add_filter( 'post_updated_messages', array( $this, 'filter_post_updated_messages' ) );
@@ -1396,7 +1407,8 @@ class CoAuthors_Guest_Authors {
 				break;
 		}
 
-		$cache_key = md5( 'guest-author-' . $key . '-' . $value );
+		// Bump the version to discard lookups cached by earlier releases.
+		$cache_key = md5( 'guest-author-v2-' . $key . '-' . $value );
 
 		return $cache_key;
 	}
@@ -1409,7 +1421,8 @@ class CoAuthors_Guest_Authors {
 	public function get_all_linked_accounts( $force = false ) {
 		global $wpdb;
 
-		$cache_key = 'all-linked-accounts';
+		// Versioned with get_cache_key().
+		$cache_key = 'all-linked-accounts-v2';
 		$retval    = wp_cache_get( $cache_key, self::$cache_group );
 
 		if ( true === $force || false === $retval ) {
@@ -1429,6 +1442,42 @@ class CoAuthors_Guest_Authors {
 			wp_cache_set( $cache_key, $retval, self::$cache_group );
 		}
 		return ( $retval ) ?: array();
+	}
+
+	/**
+	 * Note a guest author's profile while its post and meta still exist.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function action_before_delete_post( $post_id ): void {
+		if ( get_post_type( $post_id ) !== $this->post_type ) {
+			return;
+		}
+
+		$guest_author = $this->get_guest_author_by( 'ID', $post_id, true );
+		if ( $guest_author ) {
+			$this->guest_authors_being_deleted[ (int) $post_id ] = $guest_author;
+		}
+	}
+
+	/**
+	 * Empty a deleted guest author's lookup caches.
+	 *
+	 * This runs once the post is gone, because code hooked into the deletion
+	 * can look the guest author up again and cache it.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function action_deleted_post( $post_id ): void {
+		$post_id = (int) $post_id;
+		if ( isset( $this->guest_authors_being_deleted[ $post_id ] ) ) {
+			$this->delete_guest_author_cache( $this->guest_authors_being_deleted[ $post_id ] );
+			unset( $this->guest_authors_being_deleted[ $post_id ] );
+		}
 	}
 
 	/**
@@ -1492,8 +1541,8 @@ class CoAuthors_Guest_Authors {
 			wp_cache_delete( $cache_key, self::$cache_group );
 		}
 
-		// Delete the 'all-linked-accounts' cache
-		wp_cache_delete( 'all-linked-accounts', self::$cache_group );
+		// Delete the get_all_linked_accounts() cache
+		wp_cache_delete( 'all-linked-accounts-v2', self::$cache_group );
 
 	}
 
