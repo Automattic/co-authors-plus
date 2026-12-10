@@ -289,4 +289,61 @@ class CoauthorsSetPostAuthorFieldTest extends TestCase {
 
 		$this->assertEquals( $this->author1, $new_data['post_author'] );
 	}
+
+	/**
+	 * A submitted nicename finds its user, whether it's sent as stored or decoded.
+	 *
+	 * @covers \CoAuthors_Plus::coauthors_set_post_author_field
+	 *
+	 * @dataProvider data_submitted_nicenames
+	 *
+	 * @param string $nicename  Nicename as stored.
+	 * @param string $submitted Nicename as sent by the form.
+	 */
+	public function test_coauthors_set_post_author_field_when_nicename_is_encoded( string $nicename, string $submitted ): void {
+		global $coauthors_plus;
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'editor' ) ) );
+
+		// Core strips octets from a nicename it's given, so store it with the filter.
+		add_filter(
+			'pre_user_nicename',
+			static function () use ( $nicename ) {
+				return $nicename;
+			}
+		);
+		$coauthor_id = $this->factory()->user->create( array( 'role' => 'author' ) );
+
+		$_REQUEST['coauthors-nonce'] = wp_create_nonce( 'coauthors-edit' );
+		$_POST['coauthors-nonce']    = $_REQUEST['coauthors-nonce'];
+		$_POST['coauthors']          = wp_slash( array( $submitted ) );
+
+		$post = get_post( $this->author1_post1 );
+		$data = $coauthors_plus->coauthors_set_post_author_field(
+			array(
+				'ID'          => $post->ID,
+				'post_type'   => $post->post_type,
+				'post_author' => $post->post_author,
+			),
+			array( 'ID' => $post->ID )
+		);
+
+		$this->assertSame( $coauthor_id, (int) $data['post_author'] );
+
+		// The byline saved from the same request agrees.
+		$coauthors_plus->coauthors_update_post( $post->ID, $post );
+
+		$this->assertSame( array( $coauthor_id ), wp_list_pluck( get_coauthors( $post->ID ), 'ID' ) );
+	}
+
+	public function data_submitted_nicenames(): array {
+		return array(
+			'plain'              => array( 'jane-doe', 'jane-doe' ),
+			'Japanese'           => array( '%e5%b1%b1%e7%94%b0', '%e5%b1%b1%e7%94%b0' ),
+			'Japanese, decoded'  => array( '%e5%b1%b1%e7%94%b0', '山田' ),
+			'Arabic'             => array( '%d9%85%d8%ad%d9%85%d8%af', '%d9%85%d8%ad%d9%85%d8%af' ),
+			'Arabic, decoded'    => array( '%d9%85%d8%ad%d9%85%d8%af', 'محمد' ),
+			'reserved ASCII'     => array( 'q%26a%3d1%2f2%3f3%234%2c5', 'q%26a%3d1%2f2%3f3%234%2c5' ),
+		);
+	}
 }

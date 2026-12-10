@@ -31,8 +31,7 @@ function get_coauthors( $post_id = 0 ) { // phpcs:ignore WordPress.NamingConvent
 		$coauthor_terms = cap_get_coauthor_terms_for_post( $post_id );
 		if ( is_array( $coauthor_terms ) && ! empty( $coauthor_terms ) ) {
 			foreach ( $coauthor_terms as $coauthor ) {
-				$coauthor_slug = preg_replace( '#^cap\-#', '', $coauthor->slug );
-				$post_author   = $coauthors_plus->get_coauthor_by( 'user_nicename', $coauthor_slug );
+				$post_author = $coauthors_plus->get_coauthor_by_term( $coauthor );
 				// In case the user has been deleted while plugin was deactivated
 				if ( ! empty( $post_author ) ) {
 					$coauthors[] = $post_author;
@@ -717,10 +716,10 @@ function coauthors_wp_list_authors( $args = array() ) {
 			$return .= '<li>';
 		}
 		if ( 0 === $author->post_count ) {
-			$link = $name;
+			$link = esc_html( $name );
 		} else {
 			/* translators: %s: author display name */
-			$link = '<a href="' . get_author_posts_url( $author->ID, $author->user_nicename ) . '" title="' . esc_attr( sprintf( __( 'Posts by %s', 'co-authors-plus' ), $name ) ) . '">' . esc_html( $name ) . '</a>';
+			$link = '<a href="' . esc_url( get_author_posts_url( $author->ID, $author->user_nicename ) ) . '" title="' . esc_attr( sprintf( __( 'Posts by %s', 'co-authors-plus' ), $name ) ) . '">' . esc_html( $name ) . '</a>';
 
 			if ( ( ! empty( $args['feed_image'] ) ) || ( ! empty( $args['feed'] ) ) ) {
 				$link .= ' ';
