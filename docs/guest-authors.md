@@ -182,6 +182,15 @@ When you delete a user, Co-Authors Plus deletes the user's author term, which re
 
 To keep a linked guest author, remove the link before you delete the user. See [Migrating users to guest authors](#migrating-users-to-guest-authors).
 
+### On multisite
+
+On a network, you can remove a user from one site or delete them from the whole network.
+
+- **Removing a user from a site**, on that site's **Users** screen, takes away their access to the site. If you don't attribute their content to another user, their bylines, author term and linked guest author stay as they are. They keep their account on the network, so they can still change the display name and other profile details their bylines show. If you do attribute their content to another user, that site is cleaned up as described above, and other sites are left alone.
+- **Deleting a user from the network**, on **Network Admin > Users** or with `wp user delete --network`, cleans up every site they belonged to as described above, whichever option you choose for each site's content.
+
+To keep someone's name on their work after they leave, without keeping their account, move their bylines to a guest author before you remove or delete them. See [Migrating users to guest authors](#migrating-users-to-guest-authors).
+
 ## Migrating users to guest authors
 
 ### On the same site
