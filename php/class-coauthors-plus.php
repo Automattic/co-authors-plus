@@ -3508,13 +3508,15 @@ class CoAuthors_Plus {
 			return $title;
 		}
 
+		$display_name = esc_html( $author->display_name );
+
 		if ( '' === $prefix ) {
-			return $author->display_name;
+			return $display_name;
 		}
 
 		// Match core's `%1$s %2$s` archive-title format. The translatable part
 		// is the prefix, which core has already resolved before reaching here.
-		return sprintf( '%1$s %2$s', $prefix, $author->display_name );
+		return sprintf( '%1$s %2$s', $prefix, $display_name );
 	}
 
 	/**

@@ -85,6 +85,9 @@ class CoAuthors_Guest_Authors {
 		add_action( 'before_delete_post', array( $this, 'action_before_delete_post' ) );
 		add_action( 'deleted_post', array( $this, 'action_deleted_post' ) );
 
+		// Keep profile fields out of core's Custom Fields, add-meta and XML-RPC writes.
+		add_filter( 'is_protected_meta', array( $this, 'filter_is_protected_meta' ), 10, 3 );
+
 		// Modify the messages that appear when saving or creating
 		add_filter( 'post_updated_messages', array( $this, 'filter_post_updated_messages' ) );
 
@@ -1484,6 +1487,35 @@ class CoAuthors_Guest_Authors {
 			$this->delete_guest_author_cache( $this->guest_authors_being_deleted[ $post_id ] );
 			unset( $this->guest_authors_being_deleted[ $post_id ] );
 		}
+	}
+
+	/**
+	 * Treat guest author profile fields as protected post meta.
+	 *
+	 * The guest author screen sanitizes each field on save. Core writes any
+	 * unprotected key through the Custom Fields box, the `add-meta` AJAX action
+	 * and XML-RPC without sanitizing it.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param bool   $is_protected Whether the key is protected.
+	 * @param string $meta_key     Meta key.
+	 * @param string $meta_type    Object type.
+	 * @return bool
+	 */
+	public function filter_is_protected_meta( $is_protected, $meta_key, $meta_type ) {
+		if ( $is_protected || 'post' !== $meta_type || ! is_string( $meta_key ) || ! Prefix::meta_key_has_prefix( $meta_key ) ) {
+			return $is_protected;
+		}
+
+		// MySQL compares meta keys case-insensitively, so lookups match `CAP-` keys too.
+		foreach ( $this->get_guest_author_fields() as $field ) {
+			if ( strtolower( $this->get_post_meta_key( $field['key'] ) ) === strtolower( $meta_key ) ) {
+				return true;
+			}
+		}
+
+		return $is_protected;
 	}
 
 	/**

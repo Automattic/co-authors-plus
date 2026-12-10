@@ -106,6 +106,7 @@ test.describe( 'Rebuilding the byline outside the block editor', () => {
 			e2epercent: 'B 100%',
 			e2eoctet: 'B %zz',
 			e2ecleo: 'Cleo Closer',
+			e2eamp: 'Smith & Jones',
 		};
 		for ( const [ username, displayName ] of Object.entries( users ) ) {
 			await createCoAuthorUser( requestUtils, { username, displayName } );
@@ -202,6 +203,87 @@ test.describe( 'Rebuilding the byline outside the block editor', () => {
 			names
 		);
 		expect( pageErrors ).toEqual( [] );
+	} );
+
+	test( 'classic editor shows names containing an ampersand as typed', async ( {
+		admin,
+		page,
+		requestUtils,
+	} ) => {
+		await requestUtils.rest( {
+			method: 'POST',
+			path: `/coauthors/v1/authors/${ postId }`,
+			data: { new_authors: 'admin' },
+		} );
+		await admin.visitAdminPage(
+			'post.php',
+			`post=${ postId }&action=edit`
+		);
+
+		// WordPress stores this name as "Smith &amp; Jones".
+		const suggest = page
+			.locator( '#coauthors-list .coauthor-suggest' )
+			.last();
+		await suggest.click();
+		await suggest.pressSequentially( 'e2eamp' );
+		const suggestion = page.locator( 'ul.ui-autocomplete:visible li' );
+		await expect( suggestion ).toHaveText( [ 'Smith & Jones' ] );
+		await suggestion.click();
+		await expect( tags( page ) ).toHaveText( [ 'admin', 'Smith & Jones' ] );
+
+		await tags( page ).nth( 1 ).click();
+		await expect(
+			page.locator( '#coauthors-list .coauthor-suggest' ).nth( 1 )
+		).toHaveValue( 'Smith & Jones' );
+		expect( pageErrors ).toEqual( [] );
+	} );
+
+	test( 'classic editor shows a chosen name as text, not markup', async ( {
+		admin,
+		page,
+	} ) => {
+		const name = '<img src="x" onerror="window.capInjected = true">Evil';
+
+		// Whatever the search returns, the name must not become markup.
+		await page.route(
+			/admin-ajax\.php\?.*action=coauthors_ajax_suggest/,
+			( route ) =>
+				route.fulfill( {
+					json: [
+						{
+							id: 1,
+							login: 'e2ecleo',
+							label: name,
+							value: name,
+							email: 'e2ecleo@example.com',
+							nicename: 'e2ecleo',
+							avatar: '',
+						},
+					],
+				} )
+		);
+		await admin.visitAdminPage(
+			'post.php',
+			`post=${ postId }&action=edit`
+		);
+
+		// Editing an existing row replaces its name with the chosen one.
+		await tags( page ).nth( 1 ).click();
+		const input = page
+			.locator( '#coauthors-list .coauthor-suggest' )
+			.nth( 1 );
+		await input.fill( '' );
+		await input.pressSequentially( 'cleo' );
+		await page.locator( 'ul.ui-autocomplete:visible li' ).click();
+
+		// Core sends names encoded; raw markup is reduced to its text.
+		await expect( tags( page ).nth( 1 ) ).toHaveText( 'Evil' );
+		await expect(
+			tags( page ).nth( 1 ).locator( 'img:not(.coauthor-gravatar)' )
+		).toHaveCount( 0 );
+		expect(
+			await page.evaluate( () => window.capInjected )
+		).toBeUndefined();
 	} );
 
 	test( 'Quick Edit keeps names containing a percent sign', async ( {

@@ -12,6 +12,15 @@ jQuery( document ).ready( function( $ ) {
 
 	var $coauthors_loading = $( '<span id="ajax-loading"></span>' );
 
+	/*
+	 * Display names can arrive HTML-encoded, because WordPress stores users'
+	 * names that way. Decode them to plain text without putting any markup
+	 * into the page.
+	 */
+	function coauthors_decode_name( name ) {
+		return new DOMParser().parseFromString( String( name || '' ), 'text/html' ).body.textContent;
+	}
+
 	function coauthors_delete( elem ) {
 		var $coauthor_row = $( elem ).closest( '.coauthor-row' );
 		$coauthor_row.remove();
@@ -39,7 +48,7 @@ jQuery( document ).ready( function( $ ) {
 	function coauthors_save_coauthor( author, $co ) {
 		// Get sibling <span> and update
 		$co.siblings( '.coauthor-tag' )
-			.html( author.label )
+			.text( coauthors_decode_name( author.label ) )
 			.append( coauthors_create_author_gravatar( author ) )
 			.show();
 
@@ -81,7 +90,7 @@ jQuery( document ).ready( function( $ ) {
 		$co.on( 'blur', coauthors_stop_editing );
 
 		// Set the value for the autocomplete box to the co-author's name and hide it
-		$co.val( author.label || author.name ).hide().off( 'focus' );
+		$co.val( coauthors_decode_name( author.label || author.name ) ).hide().off( 'focus' );
 
 		return true;
 	}
@@ -167,7 +176,7 @@ jQuery( document ).ready( function( $ ) {
 				return false;
 			},
 			focus: function( event, ui ) {
-				$co.val( ui.item.label );
+				$co.val( coauthors_decode_name( ui.item.label ) );
 				return false;
 			}
 		} );
@@ -182,7 +191,7 @@ jQuery( document ).ready( function( $ ) {
 				if ( item.avatar ) {
 					$wrapper.append( $( '<img>' ).attr( 'src', item.avatar ).addClass( 'coauthor-autocomplete-avatar' ) );
 				}
-				$wrapper.append( $( '<span>' ).text( item.label ) );
+				$wrapper.append( $( '<span>' ).text( coauthors_decode_name( item.label ) ) );
 
 				return $li.append( $wrapper ).appendTo( ul );
 			};
@@ -233,7 +242,7 @@ jQuery( document ).ready( function( $ ) {
 	 * Creates the text tag for a co-author
 	 */
 	function coauthors_create_author_tag( author ) {
-		var displayName = author.label || author.name;
+		var displayName = coauthors_decode_name( author.label || author.name );
 		return $( '<span></span>' )
 			.text( displayName )
 			.attr( 'title', coAuthorsPlusStrings.input_box_title )
@@ -243,7 +252,7 @@ jQuery( document ).ready( function( $ ) {
 
 	function coauthors_create_author_gravatar( author ) {
 		return $( '<img/>' )
-			.attr( 'alt', author.label || author.name )
+			.attr( 'alt', coauthors_decode_name( author.label || author.name ) )
 			.attr( 'src', author.avatar )
 			.addClass( 'coauthor-gravatar' );
 	}
