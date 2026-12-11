@@ -27,6 +27,13 @@ class CoAuthors_Guest_Authors {
 	public static $cache_group = 'coauthors-plus-guest-authors';
 
 	/**
+	 * Guest authors being deleted by wp_delete_post(), keyed by post ID.
+	 *
+	 * @var array<int, object>
+	 */
+	private $guest_authors_being_deleted = array();
+
+	/**
 	 * Register the Guest Authors hooks and the guest author post type.
 	 *
 	 * Called from the composition root after construction so that creating an
@@ -73,6 +80,13 @@ class CoAuthors_Guest_Authors {
 
 		// Empty associated caches when the guest author profile is updated
 		add_filter( 'update_post_metadata', array( $this, 'filter_update_post_metadata' ), 10, 5 );
+
+		// Core's delete paths call wp_delete_post() without going through delete().
+		add_action( 'before_delete_post', array( $this, 'action_before_delete_post' ) );
+		add_action( 'deleted_post', array( $this, 'action_deleted_post' ) );
+
+		// Keep profile fields out of core's Custom Fields, add-meta and XML-RPC writes.
+		add_filter( 'is_protected_meta', array( $this, 'filter_is_protected_meta' ), 10, 3 );
 
 		// Modify the messages that appear when saving or creating
 		add_filter( 'post_updated_messages', array( $this, 'filter_post_updated_messages' ) );
@@ -270,6 +284,11 @@ class CoAuthors_Guest_Authors {
 
 		$user_id = (int) $_GET['user_id'];
 
+		// The Users screen only lists this site's members.
+		if ( ! is_user_member_of_blog( $user_id ) ) {
+			wp_die( esc_html__( "You don't have permission to perform this action.", 'co-authors-plus' ) );
+		}
+
 		// Create the guest author
 		$post_id = $this->create_guest_author_from_user_id( $user_id );
 		if ( is_wp_error( $post_id ) ) {
@@ -329,12 +348,18 @@ class CoAuthors_Guest_Authors {
 			// Reassign to a different user
 			case 'reassign-another':
 				if ( isset( $_POST['leave-assigned-to'] ) ) {
-					$user_nicename = sanitize_title( wp_unslash( $_POST['leave-assigned-to'] ) );
-					$reassign_to   = $coauthors_plus->get_coauthor_by( 'user_nicename', $user_nicename );
+					$chosen = sanitize_title( wp_unslash( $_POST['leave-assigned-to'] ) );
+
+					// The search suggests author term slugs, which tell apart a user and a guest author sharing a nicename.
+					$chosen_term = get_term_by( 'slug', $chosen, $coauthors_plus->coauthor_taxonomy );
+					$reassign_to = $chosen_term ? $coauthors_plus->get_coauthor_by_term( $chosen_term ) : false;
+					if ( ! $reassign_to ) {
+						$reassign_to = $coauthors_plus->get_coauthor_by( 'user_nicename', $chosen );
+					}
+
 					if ( ! $reassign_to ) {
 						wp_die( esc_html__( 'Co-author does not exists. Try again?', 'co-authors-plus' ) );
 					}
-					$reassign_to = $reassign_to->user_login;
 				}
 				break;
 			// Remove the byline, but don't delete the post
@@ -382,19 +407,22 @@ class CoAuthors_Guest_Authors {
 			wp_send_json( array() );
 		}
 
-		if ( ! empty( $_GET['guest_author'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
-			$ignore = array( $this->get_guest_author_by( 'ID', (int) $_GET['guest_author'] )->user_nicename ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
-		} else {
-			$ignore = array();
-		}
+		// Leave out the guest author being deleted by its term, as a user can share its nicename.
+		$deleting      = empty( $_GET['guest_author'] ) ? false : $this->get_guest_author_by( 'ID', (int) $_GET['guest_author'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
+		$deleting_term = $deleting ? $coauthors_plus->get_author_term( $deleting ) : false;
 
-		$authors = $coauthors_plus->search_authors( $search, $ignore );
+		$authors = $coauthors_plus->search_authors( $search );
 		$results = array();
 
 		foreach ( $authors as $author ) {
+			$term = $coauthors_plus->get_author_term( $author );
+			if ( ! $term || ( $deleting_term && $term->term_id === $deleting_term->term_id ) ) {
+				continue;
+			}
+
 			$results[] = array(
 				'label' => $author->display_name,
-				'value' => $author->user_nicename,
+				'value' => $term->slug,
 			);
 		}
 
@@ -619,10 +647,15 @@ class CoAuthors_Guest_Authors {
 			return;
 		}
 
-		$message = $_REQUEST['message'] === 'guest-author-deleted' ? __( 'Guest author deleted.', 'co-authors-plus' ) : false; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Admin notice after redirect, nonce verified during form submission.
+		$notices = array(
+			'guest-author-deleted' => array( 'success', __( 'Guest author deleted.', 'co-authors-plus' ) ),
+			// Deleting stops before changing anything when it fails.
+			'delete-error'         => array( 'error', __( 'The guest author could not be deleted, and their posts are unchanged. Please try again.', 'co-authors-plus' ) ),
+		);
+		$message = sanitize_key( wp_unslash( $_REQUEST['message'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Admin notice after redirect, nonce verified during form submission.
 
-		if ( $message ) {
-			echo '<div class="updated"><p>' . esc_html( $message ) . '</p></div>';
+		if ( isset( $notices[ $message ] ) ) {
+			printf( '<div class="notice notice-%1$s"><p>%2$s</p></div>', esc_attr( $notices[ $message ][0] ), esc_html( $notices[ $message ][1] ) );
 		}
 	}
 
@@ -1105,7 +1138,9 @@ class CoAuthors_Guest_Authors {
 					continue;
 				}
 				$user = get_user_by( 'id', $user_id );
-				if ( $user_id > 0 && is_object( $user ) ) {
+				// The dropdown only lists this site's members, plus the user already linked,
+				// who may not be one if they were linked with WP-CLI.
+				if ( $user_id > 0 && is_object( $user ) && ( is_user_member_of_blog( $user_id ) || get_post_meta( $post_id, $key, true ) === $user->user_login ) ) {
 					$user_login = $user->user_login;
 				} else {
 					$user_login = '';
@@ -1396,7 +1431,8 @@ class CoAuthors_Guest_Authors {
 				break;
 		}
 
-		$cache_key = md5( 'guest-author-' . $key . '-' . $value );
+		// Bump the version to discard lookups cached by earlier releases.
+		$cache_key = md5( 'guest-author-v2-' . $key . '-' . $value );
 
 		return $cache_key;
 	}
@@ -1409,7 +1445,8 @@ class CoAuthors_Guest_Authors {
 	public function get_all_linked_accounts( $force = false ) {
 		global $wpdb;
 
-		$cache_key = 'all-linked-accounts';
+		// Versioned with get_cache_key().
+		$cache_key = 'all-linked-accounts-v2';
 		$retval    = wp_cache_get( $cache_key, self::$cache_group );
 
 		if ( true === $force || false === $retval ) {
@@ -1429,6 +1466,71 @@ class CoAuthors_Guest_Authors {
 			wp_cache_set( $cache_key, $retval, self::$cache_group );
 		}
 		return ( $retval ) ?: array();
+	}
+
+	/**
+	 * Note a guest author's profile while its post and meta still exist.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function action_before_delete_post( $post_id ): void {
+		if ( get_post_type( $post_id ) !== $this->post_type ) {
+			return;
+		}
+
+		$guest_author = $this->get_guest_author_by( 'ID', $post_id, true );
+		if ( $guest_author ) {
+			$this->guest_authors_being_deleted[ (int) $post_id ] = $guest_author;
+		}
+	}
+
+	/**
+	 * Empty a deleted guest author's lookup caches.
+	 *
+	 * This runs once the post is gone, because code hooked into the deletion
+	 * can look the guest author up again and cache it.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public function action_deleted_post( $post_id ): void {
+		$post_id = (int) $post_id;
+		if ( isset( $this->guest_authors_being_deleted[ $post_id ] ) ) {
+			$this->delete_guest_author_cache( $this->guest_authors_being_deleted[ $post_id ] );
+			unset( $this->guest_authors_being_deleted[ $post_id ] );
+		}
+	}
+
+	/**
+	 * Treat guest author profile fields as protected post meta.
+	 *
+	 * The guest author screen sanitizes each field on save. Core writes any
+	 * unprotected key through the Custom Fields box, the `add-meta` AJAX action
+	 * and XML-RPC without sanitizing it.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param bool   $is_protected Whether the key is protected.
+	 * @param string $meta_key     Meta key.
+	 * @param string $meta_type    Object type.
+	 * @return bool
+	 */
+	public function filter_is_protected_meta( $is_protected, $meta_key, $meta_type ) {
+		if ( $is_protected || 'post' !== $meta_type || ! is_string( $meta_key ) || ! Prefix::meta_key_has_prefix( $meta_key ) ) {
+			return $is_protected;
+		}
+
+		// MySQL compares meta keys case-insensitively, so lookups match `CAP-` keys too.
+		foreach ( $this->get_guest_author_fields() as $field ) {
+			if ( strtolower( $this->get_post_meta_key( $field['key'] ) ) === strtolower( $meta_key ) ) {
+				return true;
+			}
+		}
+
+		return $is_protected;
 	}
 
 	/**
@@ -1492,8 +1594,8 @@ class CoAuthors_Guest_Authors {
 			wp_cache_delete( $cache_key, self::$cache_group );
 		}
 
-		// Delete the 'all-linked-accounts' cache
-		wp_cache_delete( 'all-linked-accounts', self::$cache_group );
+		// Delete the get_all_linked_accounts() cache
+		wp_cache_delete( 'all-linked-accounts-v2', self::$cache_group );
 
 	}
 
@@ -1637,8 +1739,8 @@ class CoAuthors_Guest_Authors {
 	 *
 	 * @since 3.0
 	 *
-	 * @param int    $post_id The ID for the guest author profile
-	 * @param string $reassign_to User login value for the co-author to reassign posts to
+	 * @param int           $post_id The ID for the guest author profile
+	 * @param string|object $reassign_to Co-author to reassign posts to, or their user login.
 	 * @return bool|WP_Error $success True on success, WP_Error on a failure
 	 */
 	public function delete( $id, $reassign_to = false ) {
@@ -1653,8 +1755,10 @@ class CoAuthors_Guest_Authors {
 
 		if ( $reassign_to ) {
 
-			// We're reassigning the guest author's posts user to its linked account
-			if ( $guest_author->linked_account == $reassign_to ) {
+			if ( is_object( $reassign_to ) ) {
+				$reassign_to_author = $reassign_to;
+			} elseif ( $guest_author->linked_account == $reassign_to ) {
+				// We're reassigning the guest author's posts user to its linked account
 				$reassign_to_author = get_user_by( 'login', $reassign_to );
 			} else {
 				$reassign_to_author = $coauthors_plus->get_coauthor_by( 'user_login', $reassign_to );
@@ -1664,7 +1768,17 @@ class CoAuthors_Guest_Authors {
 				return new WP_Error( 'reassign-to-missing', __( 'Reassignment co-author does not exist', 'co-authors-plus' ) );
 			}
 
+			// A user gets a term the first time they're a co-author, so one who never has been needs it now.
 			$reassign_to_term = $coauthors_plus->get_author_term( $reassign_to_author );
+			if ( ! $reassign_to_term ) {
+				$reassign_to_term = $coauthors_plus->update_author_term( $reassign_to_author );
+			}
+
+			// Without a term to move the posts to, deleting would leave them with nobody in the byline.
+			if ( ! $reassign_to_term || is_wp_error( $reassign_to_term ) ) {
+				return new WP_Error( 'reassign-to-missing', __( 'Reassignment co-author does not exist', 'co-authors-plus' ) );
+			}
+
 			// In the case where the guest author and its linked account shared the same term, we don't want to reassign
 			if ( $guest_author_term && $reassign_to_term && $guest_author_term->term_id != $reassign_to_term->term_id ) {
 				wp_delete_term(

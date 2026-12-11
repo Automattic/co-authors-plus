@@ -116,7 +116,7 @@ get_role( 'editor' )->add_cap( 'manage_guest_authors' );
 
 ## Co-author biographies in REST responses
 
-Core's `/wp/v2/coauthors` endpoints return the `author` taxonomy terms, and only to users with `edit_posts`. For users without the capability from [`coauthors_rest_view_description_cap`](./filters.md#coauthors_rest_view_description_cap), `list_users` by default (Administrator), the `description` key is removed from each term.
+Core's `/wp/v2/coauthors` endpoints return the `author` taxonomy terms, and only to users with `edit_posts`. For users without the capability from [`coauthors_rest_view_description_cap`](./filters.md#coauthors_rest_view_description_cap), `list_users` by default (Administrator), the `description` key is removed from each term, and terms requested in `description` order are returned in `name` order. The same applies to author terms in core's XML-RPC responses.
 
 The term description isn't a biography. It's the plugin's search index for the co-author: display name, first and last name, login, ID and email address. Lowering the capability shows it to more users, down to `edit_posts`. Lowering it below that has no effect, because users without `edit_posts` can't read the terms at all.
 
@@ -131,10 +131,11 @@ This filter doesn't affect the `coauthors/v1` endpoints. For those, see the [RES
 | Edit and delete posts they co-author | Yes | Yes | Yes | Drafts and pending only | No |
 | Publish posts they co-author | Yes | Yes | Yes | No, submit for review | No |
 | Open the Guest Authors screen | Yes | No | No | No | No |
-| See author term descriptions in REST | Yes | Yes | Yes | Yes | No |
+| See author term descriptions in REST | Yes | No | No | No | No |
 
 Administrators and Editors can already edit any post, so the co-author row adds nothing for them.
 
 ## What isn't controlled here
 
 - WP-CLI commands run without a capability check. Anyone who can run WP-CLI on the server can change any byline or guest author.
+- Since 4.2.3, no role can create, edit or delete author terms through core: not on the term screens, or through admin-ajax, XML-RPC or the REST API. The plugin manages them itself, and WP-CLI can repair them.

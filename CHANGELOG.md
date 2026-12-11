@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.3] - 2026-12-11
+
+**Author terms can now only be changed by Co-Authors Plus and its WP-CLI commands, not through WordPress's own term screens and APIs, and guest author profile fields can only be changed on the guest author screen. `wp co-authors-plus export-coauthors` refuses to write inside the web root. Developers: code that unhooks `fix_author_page` from `the_post` must now unhook `fix_author_page_for_main_query_post` instead.**
+
+### Changed
+
+* A post's default byline, and the byline given when a deleted user's posts are reassigned, comes from the user: the guest author linked to them, or else the user themselves. A user whose nicename matches a guest author they aren't linked to now gets an author term of their own, so their new posts show their own name by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1634
+* `wp co-authors-plus export-coauthors` refuses a destination inside the web root before writing anything, rather than warning afterwards, and replaces an existing file with one only its owner can read by @sjinks in https://github.com/Automattic/Co-Authors-Plus/pull/1635
+
+### Fixed
+
+* On an author archive, other loops on the page, such as a Latest Posts block or a custom `WP_Query`, show each post's own author rather than the archive's by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1588
+* Stop a fatal error when a request passes `user_nicename` as an array by @faisalahammad in https://github.com/Automattic/Co-Authors-Plus/pull/1609
+* Saving a post through REST, `import-coauthors`, `swap-coauthors`, and adding a co-author to an existing byline keep the co-authors already on the post as they are, rather than looking them up again and sometimes finding someone else by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1631 and https://github.com/Automattic/Co-Authors-Plus/pull/1633
+* Author search handles names with `&` and non-ASCII characters in the block editor, the classic editor, Quick Edit and Bulk Edit, and a selected co-author with a non-ASCII slug stays on the saved byline by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1630
+* A co-author name containing a percent sign, such as "B 100%", no longer breaks the classic editor's Authors box or Quick Edit, where it could drop co-authors on save by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1629
+* `wp co-authors-plus import-coauthors` skips, with a warning, a post whose slug matches more than one post, and post types Co-Authors Plus isn't enabled for, instead of adding the guest author to the wrong post by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1628
+* The Co-Author Name block's editor preview uses only the elements its settings offer, so an empty or unsupported element no longer breaks the block by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1632
+* Deleting a guest author moves their posts to the co-author you choose, including a user who shares the guest author's nicename or has never been a co-author. If the posts can't be moved, nothing is deleted and the screen says so by @GaryJones and @sjinks in https://github.com/Automattic/Co-Authors-Plus/pull/1648, https://github.com/Automattic/Co-Authors-Plus/pull/1651, https://github.com/Automattic/Co-Authors-Plus/pull/1653, and https://github.com/Automattic/Co-Authors-Plus/pull/1635
+* Guest author lookups cached by earlier releases are refreshed after updating, and deleting a guest author in any way clears its cached lookups by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1641
+
+### Security
+
+* Leave author term changes to the plugin: no role can create, edit or delete author terms through WordPress's own term screens and APIs by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1646
+* Keep guest author profile fields to the guest author screen, and show co-author names as text wherever they're displayed by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1647
+* On multisite, create and link guest authors only from members of the current site. An existing link to another user is kept by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1644 and https://github.com/Automattic/Co-Authors-Plus/pull/1652
+* On multisite, deleting a user from the network clears their author term and guest author link on every site by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1643
+* Check each post's own post type when bulk editing co-authors by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1642
+* Apply the author term description rule the same way in every response by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1627
+* Email co-authors about notes only when they can edit the post, as core does, and email guest authors without a linked user only about comments visitors can see by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1626
+* Escape names and links in the guest authors list by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1645
+
+### Maintenance
+
+* Bring the guides in line with 4.2.3, point `AGENTS.md` at the repo's own conventions, and correct which WordPress the local tests environment runs by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1654, https://github.com/Automattic/Co-Authors-Plus/pull/1616, and https://github.com/Automattic/Co-Authors-Plus/pull/1617
+* Run the tests on WordPress 7.1 and trunk with PHP 8.5 and 8.6, including the Behat and E2E suites, and name the PHP version each job runs on by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1613, https://github.com/Automattic/Co-Authors-Plus/pull/1614, https://github.com/Automattic/Co-Authors-Plus/pull/1619, https://github.com/Automattic/Co-Authors-Plus/pull/1620, and https://github.com/Automattic/Co-Authors-Plus/pull/1621
+* Pin wp-env as a development dependency, and stop the E2E tests wiping the local development site by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1615 and https://github.com/Automattic/Co-Authors-Plus/pull/1618
+* Update development dependencies by @dependabot
+
 ## [4.2.2] - 2026-11-07
 
 **Co-authors now only get comment emails they could act on: guest authors without a linked user no longer receive moderation emails, and Contributors no longer receive them for published posts.**
@@ -919,6 +958,7 @@ Props to the many people who helped make this release possible: [catchmyfame](ht
 **1.1.0 (Apr. 14, 2009)**
 * Initial beta release.
 
+[4.2.3]: https://github.com/automattic/co-authors-plus/compare/4.2.2...4.2.3
 [4.2.2]: https://github.com/automattic/co-authors-plus/compare/4.2.1...4.2.2
 [4.2.1]: https://github.com/automattic/co-authors-plus/compare/4.2.0...4.2.1
 [4.2.0]: https://github.com/automattic/co-authors-plus/compare/4.1.3...4.2.0

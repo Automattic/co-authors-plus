@@ -8,6 +8,8 @@ on:
       - 'composer.lock'
       - 'phpunit.xml.dist'
       - '.wp-env.json'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/integration.yml'
   push:
     branches:
@@ -19,6 +21,8 @@ on:
       - 'composer.lock'
       - 'phpunit.xml.dist'
       - '.wp-env.json'
+      - 'package.json'
+      - 'package-lock.json'
       - '.github/workflows/integration.yml'
   workflow_dispatch:
 
@@ -41,10 +45,14 @@ jobs:
           - wordpress: '6.4'
             php: '7.4'
             allowed_failure: false
-          # Check latest WP with the latest PHP (may fail due to bleeding edge changes).
+          # Check the latest WP release with the latest PHP it supports.
           # A version number, not 'latest': wp-env uses it to pick the Docker image.
-          - wordpress: 'master'
+          - wordpress: '7.1'
             php: '8.5'
+            allowed_failure: false
+          # Check trunk with the newest PHP (may fail due to bleeding edge changes).
+          - wordpress: 'master'
+            php: '8.6'
             allowed_failure: true
       fail-fast: false
 
@@ -54,8 +62,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install wordpress environment
-        run: npm install -g @wordpress/env
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Set up PHP ${{ matrix.php }}
         uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
@@ -82,7 +96,7 @@ jobs:
           ./vendor/bin/phpunit --version
 
       - name: Setup wp-env
-        run: wp-env start
+        run: npx --no wp-env start
         env:
           WP_ENV_CORE: WordPress/WordPress#${{ matrix.wordpress }}
           WP_ENV_PHP_VERSION: ${{ matrix.php }}

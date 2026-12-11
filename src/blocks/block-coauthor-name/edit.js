@@ -21,6 +21,11 @@ import { useSelect } from '@wordpress/data';
 import classnames from 'classnames';
 
 /**
+ * HTML elements the block can use for the name.
+ */
+const TAG_NAMES = [ 'p', 'span', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6' ];
+
+/**
  * The edit function describes the structure of your block in the context of the
  * editor. This represents what the editor will render when the block is used.
  *
@@ -42,7 +47,7 @@ export default function Edit( { context, attributes, setAttributes } ) {
 	const author = context[ 'co-authors-plus/author' ] || authorPlaceholder;
 	const { link, display_name: displayName } = author;
 
-	const TagName = tagName;
+	const TagName = TAG_NAMES.includes( tagName ) ? tagName : 'p';
 
 	return (
 		<>
@@ -102,16 +107,13 @@ export default function Edit( { context, attributes, setAttributes } ) {
 				<SelectControl
 					__nextHasNoMarginBottom
 					label={ __( 'HTML element', 'co-authors-plus' ) }
-					options={ [
-						{ label: __( 'Default (<p>)' ), value: 'p' },
-						{ label: '<span>', value: 'span' },
-						{ label: '<h1>', value: 'h1' },
-						{ label: '<h2>', value: 'h2' },
-						{ label: '<h3>', value: 'h3' },
-						{ label: '<h4>', value: 'h4' },
-						{ label: '<h5>', value: 'h5' },
-						{ label: '<h6>', value: 'h6' },
-					] }
+					options={ TAG_NAMES.map( ( name ) => ( {
+						label:
+							name === 'p'
+								? __( 'Default (<p>)', 'co-authors-plus' )
+								: `<${ name }>`,
+						value: name,
+					} ) ) }
 					value={ tagName }
 					onChange={ ( value ) =>
 						setAttributes( { tagName: value } )

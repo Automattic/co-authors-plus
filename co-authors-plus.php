@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Plugin Name:       Co-Authors Plus
  * Plugin URI:        https://wordpress.org/plugins/co-authors-plus/
  * Description:       Allows multiple authors to be assigned to a post. This plugin is an extended version of the Co-Authors plugin developed by Weston Ruter.
- * Version:           4.2.2
+ * Version:           4.2.3
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            Mohammad Jangda, Daniel Bachhuber, Automattic
@@ -25,7 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * License URI:       http://www.gnu.org/licenses/gpl-2.0.txt
  */
 
-const COAUTHORS_PLUS_VERSION = '4.2.2';
+const COAUTHORS_PLUS_VERSION = '4.2.3';
 const COAUTHORS_PLUS_FILE = __FILE__;
 
 require_once __DIR__ . '/template-tags.php';
@@ -70,7 +70,7 @@ if ( ! function_exists( 'wp_notify_postauthor' ) ) :
 	 *
 	 * This mirrors the core function in wp-includes/pluggable.php but pre-populates
 	 * the recipient list with all co-authors of the post, so every co-author who can
-	 * read the post gets notified. By running the recipients through the core
+	 * read the comment gets notified. By running the recipients through the core
 	 * `comment_notification_recipients` filter, plugins and themes can still add or
 	 * remove email addresses.
 	 *
@@ -139,6 +139,16 @@ if ( ! function_exists( 'wp_notify_postauthor' ) ) :
 		 */
 		$notify_author = apply_filters( 'comment_notification_notify_author', false, $comment->comment_ID ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, applied as wp_notify_postauthor() does.
 
+		// As in core, notes and reactions to them are only for people who can edit the post.
+		$is_editorial = in_array( $comment->comment_type, array( 'note', 'reaction' ), true );
+		$required_cap = $is_editorial ? 'edit_post' : 'read_post';
+
+		// Without an account, a co-author can only read what's public.
+		$is_public = ! $is_editorial
+			&& '1' === $comment->comment_approved
+			&& '' === $post->post_password
+			&& is_post_publicly_viewable( $post );
+
 		// The comment was left by one of the co-authors.
 		// Note: for a guest author, $coauthor->ID is the guest-author CPT's post ID, not a WP user ID —
 		// it could theoretically collide with $comment->user_id or the current user's ID for an unrelated post/user pair.
@@ -152,17 +162,23 @@ if ( ! function_exists( 'wp_notify_postauthor' ) ) :
 				unset( $emails[ $coauthor->user_email ] );
 			}
 
-			// The co-author can't read the post. Without an account, they can only read what's public.
+			// The co-author can't read the comment.
 			$user_id  = $coauthors_plus->extract_wp_user_id( $coauthor );
-			$can_read = $user_id ? user_can( $user_id, 'read_post', $post->ID ) : is_post_publicly_viewable( $post );
-			if ( ! $notify_author && ! $can_read ) {
+			$can_read = $user_id ? user_can( $user_id, $required_cap, $post->ID ) : $is_public;
+			if ( ! $can_read && ( $is_editorial || ! $notify_author ) ) {
 				unset( $emails[ $coauthor->user_email ] );
 			}
 		}
 
-		// The post author is no longer a member of the blog.
-		if ( $author && ! $notify_author && ! user_can( $post->post_author, 'read_post', $post->ID ) ) {
+		// The post author is no longer a member of the blog, or can't read the comment.
+		if ( $author && ( $is_editorial || ! $notify_author ) && ! user_can( $post->post_author, $required_cap, $post->ID ) ) {
 			unset( $emails[ $author->user_email ] );
+		}
+
+		// No co-author is left to notify, so fall back to the post author, as core does.
+		$is_own = (int) $comment->user_id === (int) $post->post_author || get_current_user_id() === (int) $post->post_author;
+		if ( ! count( $emails ) && $author && ( $notify_author || ! $is_own ) && user_can( $author, $required_cap, $post->ID ) ) {
+			$emails[ $author->user_email ] = 0;
 		}
 
 		// If there's no email to send the comment to, bail, otherwise flip array back around for use below.
@@ -251,6 +267,20 @@ if ( ! function_exists( 'wp_notify_postauthor' ) ) :
 					$subject = sprintf( __( '[%1$s] Pingback: "%2$s"', 'co-authors-plus' ), $blogname, $post->post_title );
 					break;
 
+				case 'note':
+					/* translators: %s: Post title. */
+					$notify_message = sprintf( __( 'New note on your post "%s"', 'co-authors-plus' ), $post->post_title ) . "\r\n";
+					/* translators: 1: Note author's name, 2: Note author's IP address, 3: Note author's hostname. */
+					$notify_message .= sprintf( __( 'Author: %1$s (IP address: %2$s, %3$s)', 'co-authors-plus' ), $comment->comment_author, $comment->comment_author_IP, $comment_author_domain ) . "\r\n";
+					/* translators: %s: Note author email. */
+					$notify_message .= sprintf( __( 'Email: %s', 'co-authors-plus' ), $comment->comment_author_email ) . "\r\n";
+					/* translators: %s: Note text. */
+					$notify_message .= sprintf( __( 'Note: %s', 'co-authors-plus' ), "\r\n" . ( empty( $comment_content ) ? __( 'resolved/reopened', 'co-authors-plus' ) : $comment_content ) ) . "\r\n\r\n";
+					$notify_message .= __( 'You can see all notes on this post here:', 'co-authors-plus' ) . "\r\n";
+					/* translators: Note notification email subject. 1: Site title, 2: Post title. */
+					$subject = sprintf( __( '[%1$s] Note: "%2$s"', 'co-authors-plus' ), $blogname, $post->post_title );
+					break;
+
 				default:
 					// Comments.
 					/* translators: %s: Post title. */
@@ -270,11 +300,15 @@ if ( ! function_exists( 'wp_notify_postauthor' ) ) :
 					break;
 			}//end switch
 
-			$notify_message .= get_permalink( $comment->comment_post_ID ) . "#comments\r\n\r\n";
-			/* translators: %s: Comment URL. */
-			$notify_message .= sprintf( __( 'Permalink: %s', 'co-authors-plus' ), get_comment_link( $comment ) ) . "\r\n";
+			if ( 'note' === $comment->comment_type ) {
+				$notify_message .= get_edit_post_link( $comment->comment_post_ID, 'url' ) . "\r\n";
+			} else {
+				$notify_message .= get_permalink( $comment->comment_post_ID ) . "#comments\r\n\r\n";
+				/* translators: %s: Comment URL. */
+				$notify_message .= sprintf( __( 'Permalink: %s', 'co-authors-plus' ), get_comment_link( $comment ) ) . "\r\n";
+			}
 
-			if ( $user && user_can( $user, 'edit_comment', $comment->comment_ID ) ) {
+			if ( 'note' !== $comment->comment_type && $user && user_can( $user, 'edit_comment', $comment->comment_ID ) ) {
 				if ( EMPTY_TRASH_DAYS ) {
 					/* translators: Comment moderation. %s: Comment action URL. */
 					$notify_message .= sprintf( __( 'Trash it: %s', 'co-authors-plus' ), admin_url( "comment.php?action=trash&c={$comment->comment_ID}#wpbody-content" ) ) . "\r\n";

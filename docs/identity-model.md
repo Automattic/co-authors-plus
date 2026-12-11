@@ -90,6 +90,8 @@ A few things don't follow this yet:
 
 A user's login and nicename can differ, for example the login `john.doe` and the nicename `john-doe`. `get_author_term()` also accepts a term whose slug has no prefix. A slug starting with `cap-` could be another author's prefixed term, so it's only accepted when the term name is the co-author's login.
 
+A user's nicename can match the slug of a guest author they aren't linked to. The guest author then has the prefixed term, and the user's own term has no prefix and their login as its name.
+
 The `cap-` prefix is used on post meta keys too, under different rules. See `php/class-prefix.php`.
 
 ## Looking up a co-author

@@ -12,7 +12,9 @@ Lists the `author` taxonomy terms — one per co-author. Each response item is a
 
 Since 4.2.0, this endpoint and `GET /wp/v2/coauthors/{id}` need the `edit_posts` capability. A term's `name` is the co-author's user login, which core keeps out of public responses. Other requests get a `401` or `403`, and so do the `wp:term` links embedded in post responses. To show co-authors on the front end, use the `coauthors/v1` endpoints below.
 
-The term `description` holds the plugin's search index for the author (names, login, ID and email). It is removed from the response for users without the `list_users` capability. Change that capability with [`coauthors_rest_view_description_cap`](./filters.md#coauthors_rest_view_description_cap).
+The term `description` holds the plugin's search index for the author (names, login, ID and email). It is removed from the response for users without the `list_users` capability, and `orderby=description` returns their terms in `name` order. Change that capability with [`coauthors_rest_view_description_cap`](./filters.md#coauthors_rest_view_description_cap).
+
+Since 4.2.3, author terms can't be created, edited or deleted through core's `/wp/v2/coauthors` routes, by any role. A term's slug decides whose byline it shows, so only the plugin and its WP-CLI commands write them. Because core checks the `edit_terms` capability for it, `context=edit` is refused too.
 
 ### `GET /wp/v2/coauthors/{id}`
 
