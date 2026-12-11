@@ -401,10 +401,13 @@ class CoAuthors_Guest_Authors {
 			wp_send_json( array() );
 		}
 
+		$ignore = array();
+
 		if ( ! empty( $_GET['guest_author'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
-			$ignore = array( $this->get_guest_author_by( 'ID', (int) $_GET['guest_author'] )->user_nicename ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
-		} else {
-			$ignore = array();
+			$guest_author = $this->get_guest_author_by( 'ID', (int) $_GET['guest_author'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
+			if ( $guest_author ) {
+				$ignore[] = $guest_author->user_nicename;
+			}
 		}
 
 		$authors = $coauthors_plus->search_authors( $search, $ignore );
