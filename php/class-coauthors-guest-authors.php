@@ -647,10 +647,15 @@ class CoAuthors_Guest_Authors {
 			return;
 		}
 
-		$message = $_REQUEST['message'] === 'guest-author-deleted' ? __( 'Guest author deleted.', 'co-authors-plus' ) : false; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Admin notice after redirect, nonce verified during form submission.
+		$notices = array(
+			'guest-author-deleted' => array( 'success', __( 'Guest author deleted.', 'co-authors-plus' ) ),
+			// Deleting stops before changing anything when it fails.
+			'delete-error'         => array( 'error', __( 'The guest author could not be deleted, and their posts are unchanged. Please try again.', 'co-authors-plus' ) ),
+		);
+		$message = sanitize_key( wp_unslash( $_REQUEST['message'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Admin notice after redirect, nonce verified during form submission.
 
-		if ( $message ) {
-			echo '<div class="updated"><p>' . esc_html( $message ) . '</p></div>';
+		if ( isset( $notices[ $message ] ) ) {
+			printf( '<div class="notice notice-%1$s"><p>%2$s</p></div>', esc_attr( $notices[ $message ][0] ), esc_html( $notices[ $message ][1] ) );
 		}
 	}
 
