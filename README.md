@@ -83,6 +83,17 @@ Yes. Many parts of Co-Authors Plus can be changed with a filter, for example mak
 
 The highlights of recent releases are below. Every change, including older releases, is listed in [CHANGELOG.md](https://github.com/Automattic/co-authors-plus/blob/main/CHANGELOG.md).
 
+### 4.2.3
+
+- **Changed:** Author terms can only be changed by Co-Authors Plus and its WP-CLI commands, and guest author profile fields only on the guest author screen.
+- **Changed:** `wp co-authors-plus export-coauthors` refuses to write inside the web root.
+- **Changed:** A user whose nicename matches a guest author they aren't linked to gets their own byline on new posts.
+- **Fixed:** Other loops on an author archive, such as a Latest Posts block, show each post's own author.
+- **Fixed:** Saving a post or adding a co-author keeps the co-authors already on it.
+- **Fixed:** Author search handles names with `&`, percent signs and non-ASCII characters.
+- **Fixed:** Deleting a guest author moves their posts to the co-author you choose, and deletes nothing if it can't.
+- **Security:** Tighten who can change author terms and guest author profiles, how names are shown, and how multisite users are linked and cleaned up.
+
 ### 4.2.2
 
 - **Changed:** Guest authors without a linked user no longer receive comment moderation emails, and Contributors no longer receive them for published posts.
@@ -116,6 +127,10 @@ The highlights of recent releases are below. Every change, including older relea
 - **Security:** Tighter permission checks for managing guest authors, and no more user logins in public REST responses.
 
 ## Upgrade Notice
+
+### 4.2.3
+
+Security and bug fix release. Author terms and guest author profile fields can now only be changed through Co-Authors Plus. Code that removes the fix_author_page action from the_post must now remove fix_author_page_for_main_query_post. Update soon.
 
 ### 4.2.2
 
