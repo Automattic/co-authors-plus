@@ -1762,7 +1762,17 @@ class CoAuthors_Guest_Authors {
 				return new WP_Error( 'reassign-to-missing', __( 'Reassignment co-author does not exist', 'co-authors-plus' ) );
 			}
 
+			// A user gets a term the first time they're a co-author, so one who never has been needs it now.
 			$reassign_to_term = $coauthors_plus->get_author_term( $reassign_to_author );
+			if ( ! $reassign_to_term ) {
+				$reassign_to_term = $coauthors_plus->update_author_term( $reassign_to_author );
+			}
+
+			// Without a term to move the posts to, deleting would leave them with nobody in the byline.
+			if ( ! $reassign_to_term || is_wp_error( $reassign_to_term ) ) {
+				return new WP_Error( 'reassign-to-missing', __( 'Reassignment co-author does not exist', 'co-authors-plus' ) );
+			}
+
 			// In the case where the guest author and its linked account shared the same term, we don't want to reassign
 			if ( $guest_author_term && $reassign_to_term && $guest_author_term->term_id != $reassign_to_term->term_id ) {
 				wp_delete_term(
