@@ -1138,8 +1138,9 @@ class CoAuthors_Guest_Authors {
 					continue;
 				}
 				$user = get_user_by( 'id', $user_id );
-				// The dropdown only lists this site's members.
-				if ( $user_id > 0 && is_object( $user ) && is_user_member_of_blog( $user_id ) ) {
+				// The dropdown only lists this site's members, plus the user already linked,
+				// who may not be one if they were linked with WP-CLI.
+				if ( $user_id > 0 && is_object( $user ) && ( is_user_member_of_blog( $user_id ) || get_post_meta( $post_id, $key, true ) === $user->user_login ) ) {
 					$user_login = $user->user_login;
 				} else {
 					$user_login = '';
