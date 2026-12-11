@@ -29,7 +29,7 @@ The user check runs only when the slug is set. A user created later with a match
 
 ### When a slug matches a user
 
-A guest author and a user whose login or nicename equals the guest author's slug are looked up as one co-author, and the guest author wins. If it's the nicename that matches, they also share an author term, so the user's posts show the guest author's byline. This can happen when the user is created, or joins the site, after the guest author.
+A guest author and a user whose login or nicename equals the guest author's slug are looked up as one co-author, and the guest author wins. If it's the nicename that matches, posts given the user's byline before 4.2.3 share the guest author's author term, so they show the guest author's byline. Since 4.2.3, the user gets an author term of their own, so posts given their byline from then on show their own name. This can happen when the user is created, or joins the site, after the guest author.
 
 For a new profile, choose a display name that gives a different slug for the first save. You can change the display name afterwards and the slug stays.
 
@@ -56,7 +56,7 @@ If they're different people, give the guest author a slug that no user has as a 
 wp co-authors-plus rename-coauthor --from=<slug> --to=<new-slug>
 ```
 
-The guest author's archive moves to the new slug. If it was the nicename that matched, the author term moves with the guest author too, so the user's own posts on the site still show the guest author. Nothing records which posts were the user's, because both used the same term, so check each of the user's posts. Where the byline should be the user's, set it again with `add_coauthors()`. It takes the post ID and the `user_nicename` of every co-author the post should have, in order, and replaces the byline:
+The guest author's archive moves to the new slug. If it was the nicename that matched, the shared author term moves with the guest author too, so the user's posts from before 4.2.3 still show the guest author. Nothing records which of those posts were the user's, because both used the same term, so check each of the user's posts. Where the byline should be the user's, set it again with `add_coauthors()`. It takes the post ID and the `user_nicename` of every co-author the post should have, in order, and replaces the byline:
 
 ```sh
 wp post list --author=<user-id> --post_type=any --post_status=any --fields=ID,post_title
@@ -174,7 +174,7 @@ Delete guest authors from this screen, not by trashing the `guest-author` post e
 
 ## Deleting a WordPress user
 
-When you delete a user, Co-Authors Plus deletes the user's author term, which removes them from every byline. If they share that term with a guest author who isn't linked to them, the term stays, along with the guest author's bylines. See [When a slug matches a user](#when-a-slug-matches-a-user). Then:
+When you delete a user, Co-Authors Plus deletes the user's author term, which removes them from every byline. If the user's posts from before 4.2.3 share a term with a guest author who isn't linked to them, that term stays, along with the guest author's bylines. See [When a slug matches a user](#when-a-slug-matches-a-user). Then:
 
 - If you attribute the user's content to another user, that user is added to the byline of each post whose `post_author` was the deleted user. Posts where the deleted user was a co-author but not the `post_author` aren't given a replacement; the deleted user is just removed.
 - If you delete the content instead, WordPress moves the user's posts to the trash.

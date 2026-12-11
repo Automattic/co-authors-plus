@@ -131,10 +131,11 @@ This filter doesn't affect the `coauthors/v1` endpoints. For those, see the [RES
 | Edit and delete posts they co-author | Yes | Yes | Yes | Drafts and pending only | No |
 | Publish posts they co-author | Yes | Yes | Yes | No, submit for review | No |
 | Open the Guest Authors screen | Yes | No | No | No | No |
-| See author term descriptions in REST | Yes | Yes | Yes | Yes | No |
+| See author term descriptions in REST | Yes | No | No | No | No |
 
 Administrators and Editors can already edit any post, so the co-author row adds nothing for them.
 
 ## What isn't controlled here
 
 - WP-CLI commands run without a capability check. Anyone who can run WP-CLI on the server can change any byline or guest author.
+- Since 4.2.3, no role can create, edit or delete author terms through core: not on the term screens, or through admin-ajax, XML-RPC or the REST API. The plugin manages them itself, and WP-CLI can repair them.
