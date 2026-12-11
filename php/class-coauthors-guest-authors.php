@@ -348,12 +348,18 @@ class CoAuthors_Guest_Authors {
 			// Reassign to a different user
 			case 'reassign-another':
 				if ( isset( $_POST['leave-assigned-to'] ) ) {
-					$user_nicename = sanitize_title( wp_unslash( $_POST['leave-assigned-to'] ) );
-					$reassign_to   = $coauthors_plus->get_coauthor_by( 'user_nicename', $user_nicename );
+					$chosen = sanitize_title( wp_unslash( $_POST['leave-assigned-to'] ) );
+
+					// The search suggests author term slugs, which tell apart a user and a guest author sharing a nicename.
+					$chosen_term = get_term_by( 'slug', $chosen, $coauthors_plus->coauthor_taxonomy );
+					$reassign_to = $chosen_term ? $coauthors_plus->get_coauthor_by_term( $chosen_term ) : false;
+					if ( ! $reassign_to ) {
+						$reassign_to = $coauthors_plus->get_coauthor_by( 'user_nicename', $chosen );
+					}
+
 					if ( ! $reassign_to ) {
 						wp_die( esc_html__( 'Co-author does not exists. Try again?', 'co-authors-plus' ) );
 					}
-					$reassign_to = $reassign_to->user_login;
 				}
 				break;
 			// Remove the byline, but don't delete the post
@@ -401,19 +407,22 @@ class CoAuthors_Guest_Authors {
 			wp_send_json( array() );
 		}
 
-		if ( ! empty( $_GET['guest_author'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
-			$ignore = array( $this->get_guest_author_by( 'ID', (int) $_GET['guest_author'] )->user_nicename ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
-		} else {
-			$ignore = array();
-		}
+		// Leave out the guest author being deleted by its term, as a user can share its nicename.
+		$deleting      = empty( $_GET['guest_author'] ) ? false : $this->get_guest_author_by( 'ID', (int) $_GET['guest_author'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only AJAX autocomplete, capability check enforced above.
+		$deleting_term = $deleting ? $coauthors_plus->get_author_term( $deleting ) : false;
 
-		$authors = $coauthors_plus->search_authors( $search, $ignore );
+		$authors = $coauthors_plus->search_authors( $search );
 		$results = array();
 
 		foreach ( $authors as $author ) {
+			$term = $coauthors_plus->get_author_term( $author );
+			if ( ! $term || ( $deleting_term && $term->term_id === $deleting_term->term_id ) ) {
+				continue;
+			}
+
 			$results[] = array(
 				'label' => $author->display_name,
-				'value' => $author->user_nicename,
+				'value' => $term->slug,
 			);
 		}
 
@@ -1724,8 +1733,8 @@ class CoAuthors_Guest_Authors {
 	 *
 	 * @since 3.0
 	 *
-	 * @param int    $post_id The ID for the guest author profile
-	 * @param string $reassign_to User login value for the co-author to reassign posts to
+	 * @param int           $post_id The ID for the guest author profile
+	 * @param string|object $reassign_to Co-author to reassign posts to, or their user login.
 	 * @return bool|WP_Error $success True on success, WP_Error on a failure
 	 */
 	public function delete( $id, $reassign_to = false ) {
@@ -1740,8 +1749,10 @@ class CoAuthors_Guest_Authors {
 
 		if ( $reassign_to ) {
 
-			// We're reassigning the guest author's posts user to its linked account
-			if ( $guest_author->linked_account == $reassign_to ) {
+			if ( is_object( $reassign_to ) ) {
+				$reassign_to_author = $reassign_to;
+			} elseif ( $guest_author->linked_account == $reassign_to ) {
+				// We're reassigning the guest author's posts user to its linked account
 				$reassign_to_author = get_user_by( 'login', $reassign_to );
 			} else {
 				$reassign_to_author = $coauthors_plus->get_coauthor_by( 'user_login', $reassign_to );

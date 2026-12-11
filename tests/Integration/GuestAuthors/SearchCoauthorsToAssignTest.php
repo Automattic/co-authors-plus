@@ -33,8 +33,7 @@ class SearchCoauthorsToAssignTest extends \WP_Ajax_UnitTestCase {
 
 	/**
 	 * The guest author being deleted is left out of the results even when its
-	 * login differs from its nicename, because search_authors() ignores by
-	 * nicename.
+	 * login differs from its nicename.
 	 */
 	public function test_excludes_guest_author_whose_login_differs_from_nicename(): void {
 		global $coauthors_plus;
@@ -66,7 +65,7 @@ class SearchCoauthorsToAssignTest extends \WP_Ajax_UnitTestCase {
 
 		$values = wp_list_pluck( json_decode( $this->_last_response, true ), 'value' );
 
-		$this->assertSame( array( 'reassign-target' ), $values );
+		$this->assertSame( array( 'cap-reassign-target' ), $values );
 	}
 
 	/**
