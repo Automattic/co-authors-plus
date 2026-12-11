@@ -66,15 +66,18 @@ class GuestAuthorSiteMembersTest extends TestCase {
 	 * Save a guest author the way the classic edit screen does.
 	 *
 	 * @param string $linked_user_id Submitted linked account.
+	 * @param int    $post_id        Existing guest author to save, or 0 for a new one.
 	 * @return int Guest author post ID.
 	 */
-	private function save_guest_author_linked_to( string $linked_user_id ): int {
-		$post_id = (int) wp_insert_post(
-			array(
-				'post_type'   => $this->_cap->guest_authors->post_type,
-				'post_status' => 'auto-draft',
-			)
-		);
+	private function save_guest_author_linked_to( string $linked_user_id, int $post_id = 0 ): int {
+		if ( ! $post_id ) {
+			$post_id = (int) wp_insert_post(
+				array(
+					'post_type'   => $this->_cap->guest_authors->post_type,
+					'post_status' => 'auto-draft',
+				)
+			);
+		}
 
 		$_POST    = array(
 			'guest-author-nonce' => wp_create_nonce( 'guest-author-nonce' ),
@@ -117,6 +120,21 @@ class GuestAuthorSiteMembersTest extends TestCase {
 		add_user_to_blog( $this->blog_id, $this->network_user->ID, 'author' );
 
 		$guest_id = $this->save_guest_author_linked_to( (string) $this->network_user->ID );
+
+		$this->assertSame( 'elsewhere', $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_id )->linked_account );
+	}
+
+	/**
+	 * A user linked another way, such as with WP-CLI, is still shown as the
+	 * dropdown's selected user, so saving the profile submits them again.
+	 *
+	 * @covers ::manage_guest_author_save_meta_fields
+	 */
+	public function test_saving_keeps_an_existing_link_to_a_user_from_another_site(): void {
+		$guest_id = $this->save_guest_author_linked_to( '' );
+		update_post_meta( $guest_id, 'cap-linked_account', 'elsewhere' );
+
+		$this->save_guest_author_linked_to( (string) $this->network_user->ID, $guest_id );
 
 		$this->assertSame( 'elsewhere', $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_id )->linked_account );
 	}
