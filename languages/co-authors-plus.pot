@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Co-Authors Plus 4.2.2\n"
+"Project-Id-Version: Co-Authors Plus 4.2.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/co-authors-plus\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-11-07T12:47:21+00:00\n"
+"POT-Creation-Date: 2026-12-11T16:22:21+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: co-authors-plus\n"
@@ -40,113 +40,148 @@ msgid "https://automattic.com"
 msgstr ""
 
 #. translators: %s: Post title.
-#: co-authors-plus.php:228
+#: co-authors-plus.php:244
 #, php-format
 msgid "New trackback on your post \"%s\""
 msgstr ""
 
 #. translators: 1: Trackback/pingback website name, 2: Website IP address, 3: Website hostname.
-#: co-authors-plus.php:230
-#: co-authors-plus.php:244
+#: co-authors-plus.php:246
+#: co-authors-plus.php:260
 #, php-format
 msgid "Website: %1$s (IP address: %2$s, %3$s)"
 msgstr ""
 
 #. translators: %s: Trackback/pingback/comment author URL.
-#: co-authors-plus.php:232
-#: co-authors-plus.php:246
-#: co-authors-plus.php:263
+#: co-authors-plus.php:248
+#: co-authors-plus.php:262
+#: co-authors-plus.php:293
 #, php-format
 msgid "URL: %s"
 msgstr ""
 
 #. translators: %s: Comment text.
-#: co-authors-plus.php:234
-#: co-authors-plus.php:248
-#: co-authors-plus.php:266
+#: co-authors-plus.php:250
+#: co-authors-plus.php:264
+#: co-authors-plus.php:296
 #, php-format
 msgid "Comment: %s"
 msgstr ""
 
-#: co-authors-plus.php:235
+#: co-authors-plus.php:251
 msgid "You can see all trackbacks on this post here:"
 msgstr ""
 
 #. translators: Trackback notification email subject. 1: Site title, 2: Post title.
-#: co-authors-plus.php:237
+#: co-authors-plus.php:253
 #, php-format
 msgid "[%1$s] Trackback: \"%2$s\""
 msgstr ""
 
 #. translators: %s: Post title.
-#: co-authors-plus.php:242
+#: co-authors-plus.php:258
 #, php-format
 msgid "New pingback on your post \"%s\""
 msgstr ""
 
-#: co-authors-plus.php:249
+#: co-authors-plus.php:265
 msgid "You can see all pingbacks on this post here:"
 msgstr ""
 
 #. translators: Pingback notification email subject. 1: Site title, 2: Post title.
-#: co-authors-plus.php:251
+#: co-authors-plus.php:267
 #, php-format
 msgid "[%1$s] Pingback: \"%2$s\""
 msgstr ""
 
 #. translators: %s: Post title.
-#: co-authors-plus.php:257
+#: co-authors-plus.php:272
 #, php-format
-msgid "New comment on your post \"%s\""
+msgid "New note on your post \"%s\""
 msgstr ""
 
+#. translators: 1: Note author's name, 2: Note author's IP address, 3: Note author's hostname.
 #. translators: 1: Comment author's name, 2: Comment author's IP address, 3: Comment author's hostname.
-#: co-authors-plus.php:259
+#: co-authors-plus.php:274
+#: co-authors-plus.php:289
 #, php-format
 msgid "Author: %1$s (IP address: %2$s, %3$s)"
 msgstr ""
 
+#. translators: %s: Note author email.
 #. translators: %s: Comment author email.
-#: co-authors-plus.php:261
+#: co-authors-plus.php:276
+#: co-authors-plus.php:291
 #, php-format
 msgid "Email: %s"
 msgstr ""
 
-#: co-authors-plus.php:267
+#. translators: %s: Note text.
+#: co-authors-plus.php:278
+#, php-format
+msgid "Note: %s"
+msgstr ""
+
+#. translators: %s: Note text.
+#: co-authors-plus.php:278
+msgid "resolved/reopened"
+msgstr ""
+
+#: co-authors-plus.php:279
+msgid "You can see all notes on this post here:"
+msgstr ""
+
+#. translators: Note notification email subject. 1: Site title, 2: Post title.
+#: co-authors-plus.php:281
+#, php-format
+msgid "[%1$s] Note: \"%2$s\""
+msgstr ""
+
+#. translators: %s: Post title.
+#: co-authors-plus.php:287
+#, php-format
+msgid "New comment on your post \"%s\""
+msgstr ""
+
+#: co-authors-plus.php:297
 msgid "You can see all comments on this post here:"
 msgstr ""
 
 #. translators: Comment notification email subject. 1: Site title, 2: Post title.
-#: co-authors-plus.php:269
+#: co-authors-plus.php:299
 #, php-format
 msgid "[%1$s] Comment: \"%2$s\""
 msgstr ""
 
 #. translators: %s: Comment URL.
-#: co-authors-plus.php:275
+#: co-authors-plus.php:308
 #, php-format
 msgid "Permalink: %s"
 msgstr ""
 
 #. translators: Comment moderation. %s: Comment action URL.
-#: co-authors-plus.php:280
+#: co-authors-plus.php:314
 #, php-format
 msgid "Trash it: %s"
 msgstr ""
 
 #. translators: Comment moderation. %s: Comment action URL.
-#: co-authors-plus.php:283
+#: co-authors-plus.php:317
 #, php-format
 msgid "Delete it: %s"
 msgstr ""
 
 #. translators: Comment moderation. %s: Comment action URL.
-#: co-authors-plus.php:286
+#: co-authors-plus.php:320
 #, php-format
 msgid "Spam it: %s"
 msgstr ""
 
-#: php/api/endpoints/class-author-terms-controller.php:61
+#: php/api/endpoints/class-author-terms-controller.php:65
+msgid "Sorry, you are not allowed to create co-authors."
+msgstr ""
+
+#: php/api/endpoints/class-author-terms-controller.php:78
 msgid "Sorry, you are not allowed to view co-authors."
 msgstr ""
 
@@ -233,8 +268,8 @@ msgstr ""
 #: php/blocks/block-coauthor-avatar/class-block-coauthor-avatar.php:132
 #: php/blocks/block-coauthor-image/class-block-coauthor-image.php:120
 #: php/blocks/block-coauthor-name/class-block-coauthor-name.php:73
-#: template-tags.php:296
-#: template-tags.php:723
+#: template-tags.php:295
+#: template-tags.php:722
 #, php-format
 msgid "Posts by %s"
 msgstr ""
@@ -244,7 +279,7 @@ msgid "By "
 msgstr ""
 
 #: php/blocks/block-coauthors/class-block-coauthors.php:75
-#: template-tags.php:147
+#: template-tags.php:146
 msgid " and "
 msgstr ""
 
@@ -273,514 +308,520 @@ msgstr ""
 msgid "Names of co-authors to save."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:105
-#: php/class-coauthors-guest-authors.php:1872
-#: php/class-coauthors-guest-authors.php:1939
+#: php/class-coauthors-guest-authors.php:119
+#: php/class-coauthors-guest-authors.php:1986
+#: php/class-coauthors-guest-authors.php:2053
 msgid "Guest Author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:106
+#: php/class-coauthors-guest-authors.php:120
 msgid "Guest Authors"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:107
+#: php/class-coauthors-guest-authors.php:121
 msgid "All Guest Authors"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:108
+#: php/class-coauthors-guest-authors.php:122
 msgid "Add New Guest Author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:109
-#: php/class-coauthors-plus.php:976
+#: php/class-coauthors-guest-authors.php:123
+#: php/class-coauthors-plus.php:1010
 msgid "Edit Guest Author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:110
+#: php/class-coauthors-guest-authors.php:124
 msgid "New Guest Author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:111
+#: php/class-coauthors-guest-authors.php:125
 msgid "View Guest Author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:112
+#: php/class-coauthors-guest-authors.php:126
 msgid "Search Guest Authors"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:113
+#: php/class-coauthors-guest-authors.php:127
 msgid "No guest authors found"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:114
+#: php/class-coauthors-guest-authors.php:128
 msgid "No guest authors found in Trash"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:115
+#: php/class-coauthors-guest-authors.php:129
 msgid "Update Guest Author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:116
+#: php/class-coauthors-guest-authors.php:130
 msgid "About the guest author"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:117
+#: php/class-coauthors-guest-authors.php:131
 msgid "Avatar"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:118
+#: php/class-coauthors-guest-authors.php:132
 msgid "Set Avatar"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:119
+#: php/class-coauthors-guest-authors.php:133
 msgid "Use Avatar"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:120
+#: php/class-coauthors-guest-authors.php:134
 msgid "Remove Avatar"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:130
+#: php/class-coauthors-guest-authors.php:144
 msgctxt "guest author"
 msgid "Add New"
 msgstr ""
 
 #. translators: Guest author URL
-#: php/class-coauthors-guest-authors.php:227
-#: php/class-coauthors-guest-authors.php:234
+#: php/class-coauthors-guest-authors.php:241
+#: php/class-coauthors-guest-authors.php:248
 #, php-format
 msgid "Guest author updated. <a href=\"%s\">View profile</a>"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:228
+#: php/class-coauthors-guest-authors.php:242
 msgid "Custom field updated."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:229
+#: php/class-coauthors-guest-authors.php:243
 msgid "Custom field deleted."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:230
+#: php/class-coauthors-guest-authors.php:244
 msgid "Guest author updated."
 msgstr ""
 
 #. translators: %s: date and time of the revision
-#: php/class-coauthors-guest-authors.php:232
+#: php/class-coauthors-guest-authors.php:246
 #, php-format
 msgid "Guest author restored to revision from %s"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:235
+#: php/class-coauthors-guest-authors.php:249
 msgid "Guest author saved."
 msgstr ""
 
 #. translators: Guest author URL
-#: php/class-coauthors-guest-authors.php:237
+#: php/class-coauthors-guest-authors.php:251
 #, php-format
 msgid "Guest author submitted. <a target=\"_blank\" href=\"%s\">Preview profile</a>"
 msgstr ""
 
 #. translators: Guest author profile preview URL.
-#: php/class-coauthors-guest-authors.php:240
+#: php/class-coauthors-guest-authors.php:254
 #, php-format
 msgid "Guest author scheduled for: <strong>%1$s</strong>. <a target=\"_blank\" href=\"%2$s\">Preview profile</a>"
 msgstr ""
 
 #. translators: Publish box date format, see http://php.net/date
-#: php/class-coauthors-guest-authors.php:242
+#: php/class-coauthors-guest-authors.php:256
 msgid "M j, Y @ G:i"
 msgstr ""
 
 #. translators: Guest author profile preview URL.
-#: php/class-coauthors-guest-authors.php:246
+#: php/class-coauthors-guest-authors.php:260
 #, php-format
 msgid "Guest author updated. <a target=\"_blank\" href=\"%s\">Preview profile</a>"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:264
-#: php/class-coauthors-guest-authors.php:303
-#: php/class-coauthors-guest-authors.php:661
+#: php/class-coauthors-guest-authors.php:278
+#: php/class-coauthors-guest-authors.php:322
+#: php/class-coauthors-guest-authors.php:694
 msgid "Doin' something fishy, huh?"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:268
-#: php/class-coauthors-guest-authors.php:308
+#: php/class-coauthors-guest-authors.php:282
+#: php/class-coauthors-guest-authors.php:289
+#: php/class-coauthors-guest-authors.php:327
 msgid "You don't have permission to perform this action."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:314
-#: php/class-coauthors-guest-authors.php:667
+#: php/class-coauthors-guest-authors.php:333
+#: php/class-coauthors-guest-authors.php:700
 msgid "Guest author can't be deleted because it doesn't exist."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:319
-#: php/class-coauthors-guest-authors.php:671
+#: php/class-coauthors-guest-authors.php:338
+#: php/class-coauthors-guest-authors.php:704
 msgid "You don't have permission to delete this guest author."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:335
+#: php/class-coauthors-guest-authors.php:361
 msgid "Co-author does not exists. Try again?"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:345
+#: php/class-coauthors-guest-authors.php:370
 msgid "Please make sure to pick an option."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:484
-#: php/class-coauthors-guest-authors.php:522
+#: php/class-coauthors-guest-authors.php:512
+#: php/class-coauthors-guest-authors.php:550
 msgid "Overview"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:486
+#: php/class-coauthors-guest-authors.php:514
 msgid "Guest authors let you assign a byline to a post without giving the person a WordPress user account or dashboard access. They are stored as a custom post type and can be created from scratch or generated from an existing user."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:487
+#: php/class-coauthors-guest-authors.php:515
 msgid "Each guest author has a display name, a slug used in the author archive URL, an optional biography, and contact details. Multiple guest authors (and WordPress users) can be assigned as co-authors to the same post."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:494
+#: php/class-coauthors-guest-authors.php:522
 msgid "Linking accounts"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:496
+#: php/class-coauthors-guest-authors.php:524
 msgid "A guest author can be linked to an existing WordPress user. Linking lets editorial staff manage the byline (display name, biography, avatar) without needing the <code>edit_users</code> capability, and keeps the guest author profile separate from the underlying user account."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:497
+#: php/class-coauthors-guest-authors.php:525
 msgid "Posts assigned to a guest author that is linked to a user are also counted toward that user's post count, so author archives and post-count displays remain accurate."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:498
+#: php/class-coauthors-guest-authors.php:526
 msgid "You can link or unlink a user from the Linked Account field on the Edit Guest Author screen."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:505
+#: php/class-coauthors-guest-authors.php:533
 msgid "Bylines"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:507
+#: php/class-coauthors-guest-authors.php:535
 msgid "Guest authors appear wherever bylines are shown: on post bylines on the front end, in the Co-Authors meta box on the post edit screen, and on the author archive page using the guest author's slug."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:508
+#: php/class-coauthors-guest-authors.php:536
 msgid "On the Users screen, the Posts column reflects published posts authored or co-authored by the user (including via a linked guest author), and the Linked Guest Author column shows whether a user has a guest author linked to them."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:524
+#: php/class-coauthors-guest-authors.php:552
 msgid "This screen edits a single guest author profile. The fields here control how the byline is displayed on the front end and on author archive pages."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:526
+#: php/class-coauthors-guest-authors.php:554
 msgid "<strong>Display Name</strong> — the name shown in bylines."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:527
+#: php/class-coauthors-guest-authors.php:555
 msgid "<strong>Slug</strong> — the <code>user_login</code>-equivalent used in the author archive URL. Changing it changes the archive URL."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:528
+#: php/class-coauthors-guest-authors.php:556
 msgid "<strong>Email, Website</strong> — contact details surfaced in templates that use them."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:529
+#: php/class-coauthors-guest-authors.php:557
 msgid "<strong>Biographical Info</strong> — long-form description shown by themes that display author bios."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:530
+#: php/class-coauthors-guest-authors.php:558
 msgid "<strong>Avatar</strong> — uses the featured image of the guest author profile when set, falling back to Gravatar."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:538
-#: php/class-coauthors-guest-authors.php:1324
+#: php/class-coauthors-guest-authors.php:566
+#: php/class-coauthors-guest-authors.php:1359
 #: php/class-coauthors-wp-list-table.php:181
 msgid "Linked Account"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:540
+#: php/class-coauthors-guest-authors.php:568
 msgid "The Linked Account field associates this guest author with an existing WordPress user. Linking does <em>not</em> overwrite the guest author's display name, biography, or avatar — those remain editable here, independent of the user profile."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:541
+#: php/class-coauthors-guest-authors.php:569
 msgid "When linked, posts attributed to this guest author also count toward the linked user's published post count, and the user appears in the Linked Guest Author column on the Users screen."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:542
+#: php/class-coauthors-guest-authors.php:570
 msgid "Linking is useful when migrating historical bylines, or when you want editorial staff to be able to edit a byline without granting the <code>edit_users</code> capability."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:549
+#: php/class-coauthors-guest-authors.php:577
 msgid "Deleting"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:551
+#: php/class-coauthors-guest-authors.php:579
 msgid "When you delete a guest author, you must choose what happens to posts they are bylined on:"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:553
+#: php/class-coauthors-guest-authors.php:581
 msgid "<strong>Reassign to another co-author</strong> — replace the deleted byline with another guest author or user."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:554
+#: php/class-coauthors-guest-authors.php:582
 msgid "<strong>Leave bylines assigned</strong> — keep the existing byline term in place; useful when the guest author still represents historical attribution."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:555
+#: php/class-coauthors-guest-authors.php:583
 msgid "<strong>Remove byline</strong> — strip this guest author from the posts entirely. If they were the only author, the post falls back to its <code>post_author</code> user."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:557
+#: php/class-coauthors-guest-authors.php:585
 msgid "Deleting a guest author does not delete the linked WordPress user (if any)."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:622
+#: php/class-coauthors-guest-authors.php:651
 msgid "Guest author deleted."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:641
+#: php/class-coauthors-guest-authors.php:653
+msgid "The guest author could not be deleted, and their posts are unchanged. Please try again."
+msgstr ""
+
+#: php/class-coauthors-guest-authors.php:674
 msgid "Save"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:642
-#: php/class-coauthors-guest-authors.php:803
+#: php/class-coauthors-guest-authors.php:675
+#: php/class-coauthors-guest-authors.php:836
 msgid "Unique Slug"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:644
+#: php/class-coauthors-guest-authors.php:677
 msgid "Name"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:645
+#: php/class-coauthors-guest-authors.php:678
 msgid "Contact Info"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:680
+#: php/class-coauthors-guest-authors.php:713
 msgid "Delete Guest Authors"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:682
+#: php/class-coauthors-guest-authors.php:715
 msgid "You have specified this guest author for deletion:"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:686
+#: php/class-coauthors-guest-authors.php:719
 msgid "There are no posts associated with this guest author."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:688
+#: php/class-coauthors-guest-authors.php:721
 msgid "Note: If you'd like to delete the guest author and all of their posts, you should delete their posts first and then come back to delete the guest author."
 msgstr ""
 
 #. translators: Count of posts
-#: php/class-coauthors-guest-authors.php:691
+#: php/class-coauthors-guest-authors.php:724
 #, php-format
 msgid "There is %d post associated with this guest author. What should be done with the post assigned to this Guest Author?"
 msgid_plural "There are %d posts associated with this guest author. What should be done with the posts assigned to this Guest Author?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: php/class-coauthors-guest-authors.php:717
+#: php/class-coauthors-guest-authors.php:750
 msgid "Reassign to another co-author:"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:720
+#: php/class-coauthors-guest-authors.php:753
 msgid "Search for author..."
 msgstr ""
 
 #. translators: Name of a linked user account.
-#: php/class-coauthors-guest-authors.php:728
+#: php/class-coauthors-guest-authors.php:761
 #, php-format
 msgid "Leave posts assigned to the mapped user, %s."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:733
+#: php/class-coauthors-guest-authors.php:766
 msgid "Remove byline from posts (but leave each post in its current status)."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:741
-#: php/class-coauthors-guest-authors.php:743
+#: php/class-coauthors-guest-authors.php:774
+#: php/class-coauthors-guest-authors.php:776
 msgid "Confirm Deletion"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:754
+#: php/class-coauthors-guest-authors.php:787
 msgid "Add New"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:829
+#: php/class-coauthors-guest-authors.php:862
 msgid "-- Not mapped --"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:851
+#: php/class-coauthors-guest-authors.php:884
 msgid "WordPress User Mapping"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:989
-#: php/class-coauthors-guest-authors.php:1002
+#: php/class-coauthors-guest-authors.php:1022
+#: php/class-coauthors-guest-authors.php:1035
 msgid "Guest authors cannot be created without display names."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1028
+#: php/class-coauthors-guest-authors.php:1061
 msgid "There is a WordPress user with the same username as this guest author, please go back and link them in order to update."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1034
+#: php/class-coauthors-guest-authors.php:1067
 msgid "Display name conflicts with another guest author display name."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1288
-#: php/class-coauthors-guest-authors.php:1904
+#: php/class-coauthors-guest-authors.php:1323
+#: php/class-coauthors-guest-authors.php:2018
 msgid "ID"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1295
+#: php/class-coauthors-guest-authors.php:1330
 #: php/class-coauthors-wp-list-table.php:177
 msgid "Display Name"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1301
+#: php/class-coauthors-guest-authors.php:1336
 #: php/class-coauthors-wp-list-table.php:178
 msgid "First Name"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1306
+#: php/class-coauthors-guest-authors.php:1341
 #: php/class-coauthors-wp-list-table.php:179
 msgid "Last Name"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1311
+#: php/class-coauthors-guest-authors.php:1346
 msgid "Slug"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1318
+#: php/class-coauthors-guest-authors.php:1353
 #: php/class-coauthors-wp-list-table.php:180
 msgid "E-mail"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1329
+#: php/class-coauthors-guest-authors.php:1364
 msgid "Website"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1343
+#: php/class-coauthors-guest-authors.php:1378
 msgid "Biographical Info"
 msgstr ""
 
 #. translators: Name of a form field.
-#: php/class-coauthors-guest-authors.php:1562
+#: php/class-coauthors-guest-authors.php:1664
 #, php-format
 msgid "%s is a required field"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1577
+#: php/class-coauthors-guest-authors.php:1679
 msgid "user_login cannot duplicate existing guest author or mapped user"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1623
+#: php/class-coauthors-guest-authors.php:1725
 msgid "Failed to create author term. The author slug may conflict with an existing user."
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1649
+#: php/class-coauthors-guest-authors.php:1751
 msgid "Guest author does not exist"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1664
+#: php/class-coauthors-guest-authors.php:1768
+#: php/class-coauthors-guest-authors.php:1779
 msgid "Reassignment co-author does not exist"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1706
+#: php/class-coauthors-guest-authors.php:1820
 msgid "No user exists with that ID"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1751
+#: php/class-coauthors-guest-authors.php:1865
 msgid "Edit Profile"
 msgstr ""
 
-#: php/class-coauthors-guest-authors.php:1760
+#: php/class-coauthors-guest-authors.php:1874
 msgid "Create Profile"
 msgstr ""
 
 #. translators: %s: URL of the "Installing with Composer" documentation.
-#: php/class-coauthors-plus.php:360
+#: php/class-coauthors-plus.php:380
 #, php-format
 msgid "Co-Authors Plus is missing its build directory, so its blocks and the block editor's Authors panel will not work. Install the WordPress.org release, or see <a href=\"%s\">Installing with Composer</a>."
 msgstr ""
 
-#: php/class-coauthors-plus.php:376
-#: php/class-coauthors-plus.php:707
-#: php/class-coauthors-plus.php:837
-#: php/class-coauthors-plus.php:990
-#: php/class-coauthors-plus.php:3104
-#: php/class-coauthors-plus.php:3418
+#: php/class-coauthors-plus.php:396
+#: php/class-coauthors-plus.php:741
+#: php/class-coauthors-plus.php:871
+#: php/class-coauthors-plus.php:1024
+#: php/class-coauthors-plus.php:3364
+#: php/class-coauthors-plus.php:3733
 #: build/index.js:1
 #: src/index.js:24
 msgid "Authors"
 msgstr ""
 
-#: php/class-coauthors-plus.php:377
+#: php/class-coauthors-plus.php:397
 msgid "All Authors"
 msgstr ""
 
-#: php/class-coauthors-plus.php:777
+#: php/class-coauthors-plus.php:811
 msgid "<strong>Note:</strong> To edit post authors, please enable JavaScript or use a JavaScript-capable browser"
 msgstr ""
 
-#: php/class-coauthors-plus.php:784
-#: php/class-coauthors-plus.php:992
-#: php/class-coauthors-plus.php:2653
+#: php/class-coauthors-plus.php:818
+#: php/class-coauthors-plus.php:1026
+#: php/class-coauthors-plus.php:2837
 msgid "Click on an author to change them. Drag to change their order. Click on <strong>Remove</strong> to remove them."
 msgstr ""
 
-#: php/class-coauthors-plus.php:904
+#: php/class-coauthors-plus.php:938
 msgid "Linked Guest Author"
 msgstr ""
 
-#: php/class-coauthors-plus.php:905
+#: php/class-coauthors-plus.php:939
 #: php/class-coauthors-wp-list-table.php:182
 msgid "Posts"
 msgstr ""
 
-#: php/class-coauthors-plus.php:955
+#: php/class-coauthors-plus.php:989
 msgid "View posts by this author"
 msgstr ""
 
-#: php/class-coauthors-plus.php:1035
-#: php/class-coauthors-plus.php:1053
+#: php/class-coauthors-plus.php:1069
+#: php/class-coauthors-plus.php:1087
 msgid "No co-author exists for that term"
 msgstr ""
 
-#: php/class-coauthors-plus.php:1669
+#: php/class-coauthors-plus.php:1716
 msgid "Sorry, you are not allowed to change the authors of this post."
 msgstr ""
 
-#: php/class-coauthors-plus.php:1941
-#: php/class-coauthors-plus.php:1969
+#: php/class-coauthors-plus.php:1983
+#: php/class-coauthors-plus.php:2041
 msgid "This filter is deprecated when saving via the REST API and will be removed in a future version. Use the set_object_terms action for the author taxonomy instead."
 msgstr ""
 
-#: php/class-coauthors-plus.php:2648
+#: php/class-coauthors-plus.php:2832
 #: php/class-coauthors-wp-list-table.php:244
 msgid "Edit"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2649
+#: php/class-coauthors-plus.php:2833
 msgid "Remove"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2650
+#: php/class-coauthors-plus.php:2834
 msgid "Are you sure you want to remove this author?"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2651
+#: php/class-coauthors-plus.php:2835
 msgid "Click to change this author, or drag to change their position"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2652
+#: php/class-coauthors-plus.php:2836
 msgid "Search for an author"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2694
+#: php/class-coauthors-plus.php:2878
 msgid "Mine"
 msgstr ""
 
-#: php/class-coauthors-plus.php:3421
+#: php/class-coauthors-plus.php:3736
 msgid "Leave the field below blank to keep the Authors unchanged. Any change here will overwrite all previously assigned Authors."
 msgstr ""
 
@@ -854,7 +895,7 @@ msgstr[1] ""
 
 #. translators: Count of posts.
 #: php/cli/class-assign-coauthors-command.php:250
-#: php/cli/class-swap-coauthors-command.php:313
+#: php/cli/class-swap-coauthors-command.php:310
 #, php-format
 msgid "%s post kept its original post_author, because no co-author assigned to it has a WordPress account"
 msgid_plural "%s posts kept their original post_author, because no co-author assigned to them has a WordPress account"
@@ -884,13 +925,13 @@ msgid "Skipping - Post #%1$d already has co-authors assigned: %2$s"
 msgstr ""
 
 #. translators: 1: Co-author login, 2: Post ID
-#: php/cli/class-assign-user-to-coauthor-command.php:134
+#: php/cli/class-assign-user-to-coauthor-command.php:133
 #, php-format
 msgid "Updating - Adding %1$s's byline to post #%2$d"
 msgstr ""
 
 #. translators: Count of posts.
-#: php/cli/class-assign-user-to-coauthor-command.php:143
+#: php/cli/class-assign-user-to-coauthor-command.php:142
 #, php-format
 msgid "All done! %s post was affected."
 msgid_plural "All done! %s posts were affected."
@@ -1007,6 +1048,23 @@ msgid "Exported %1$s guest author to %2$s"
 msgid_plural "Exported %1$s guest authors to %2$s"
 msgstr[0] ""
 msgstr[1] ""
+
+#: php/cli/class-export-coauthors-command.php:164
+#: php/cli/class-export-coauthors-command.php:217
+#: php/cli/class-export-coauthors-command.php:224
+#: php/cli/class-export-coauthors-command.php:236
+msgid "Could not verify that the export path is outside the web root."
+msgstr ""
+
+#. translators: %s: Export file path.
+#: php/cli/class-export-coauthors-command.php:296
+#, php-format
+msgid "Could not write to %s. Check the path exists and is writable."
+msgstr ""
+
+#: php/cli/class-export-coauthors-command.php:303
+msgid "The export path is inside the web root. Choose a path outside the web root."
+msgstr ""
 
 #. translators: 1: Guest author ID. 2: Guest author user_login.
 #: php/cli/class-guest-author-creator.php:101
@@ -1135,8 +1193,8 @@ msgid "Written by"
 msgstr ""
 
 #. translators: Author display name.
-#: template-tags.php:483
-#: template-tags.php:495
+#: template-tags.php:482
+#: template-tags.php:494
 #, php-format
 msgid "Visit %s&#8217;s website"
 msgstr ""
@@ -1161,7 +1219,7 @@ msgstr ""
 #: build/blocks/block-coauthor-name/index.js:1
 #: src/blocks/block-coauthor-avatar/edit.js:134
 #: src/blocks/block-coauthor-image/edit.js:196
-#: src/blocks/block-coauthor-name/edit.js:91
+#: src/blocks/block-coauthor-name/edit.js:96
 msgid "Link rel"
 msgstr ""
 
@@ -1267,18 +1325,23 @@ msgid "Make featured image a link to author archive."
 msgstr ""
 
 #: build/blocks/block-coauthor-name/index.js:1
-#: src/blocks/block-coauthor-name/edit.js:77
+#: src/blocks/block-coauthor-name/edit.js:82
 msgid "Settings"
 msgstr ""
 
 #: build/blocks/block-coauthor-name/index.js:1
-#: src/blocks/block-coauthor-name/edit.js:80
+#: src/blocks/block-coauthor-name/edit.js:85
 msgid "Make co-author name a link"
 msgstr ""
 
 #: build/blocks/block-coauthor-name/index.js:1
-#: src/blocks/block-coauthor-name/edit.js:104
+#: src/blocks/block-coauthor-name/edit.js:109
 msgid "HTML element"
+msgstr ""
+
+#: build/blocks/block-coauthor-name/index.js:1
+#: src/blocks/block-coauthor-name/edit.js:113
+msgid "Default (<p>)"
 msgstr ""
 
 #: build/blocks/block-coauthors/index.js:1
@@ -1323,7 +1386,7 @@ msgid "Remove Author"
 msgstr ""
 
 #: build/index.js:1
-#: src/components/co-authors/index.jsx:255
+#: src/components/co-authors/index.jsx:259
 msgid "Select An Author"
 msgstr ""
 
