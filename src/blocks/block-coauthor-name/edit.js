@@ -110,7 +110,7 @@ export default function Edit( { context, attributes, setAttributes } ) {
 					options={ TAG_NAMES.map( ( name ) => ( {
 						label:
 							name === 'p'
-								? __( 'Default (<p>)' )
+								? __( 'Default (<p>)', 'co-authors-plus' )
 								: `<${ name }>`,
 						value: name,
 					} ) ) }
