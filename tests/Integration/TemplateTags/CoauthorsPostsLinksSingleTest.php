@@ -137,6 +137,7 @@ class CoauthorsPostsLinksSingleTest extends TestCase {
 
 		$this->go_to( home_url( '/?feed=rss2' ) );
 		$GLOBALS['post'] = $post;
+		$this->assertSame( 15, has_filter( 'the_author', array( $coauthors_plus_feed_filters, 'filter_the_author_rss' ) ), 'The feed filter must be hooked for this test to mean anything.' );
 
 		$links = coauthors_posts_links( null, null, null, null, false );
 
