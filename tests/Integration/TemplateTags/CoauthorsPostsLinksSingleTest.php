@@ -123,6 +123,29 @@ class CoauthorsPostsLinksSingleTest extends TestCase {
 	}
 
 	/**
+	 * In a feed, the feed filter replaces the_author with the first co-author's
+	 * name, so every link would read as the first co-author. Each link must keep
+	 * its own co-author's name, and the feed filter must be back afterwards.
+	 */
+	public function test_links_use_own_names_in_a_feed(): void {
+		global $coauthors_plus, $coauthors_plus_feed_filters;
+
+		$author1 = $this->create_author( 'author1' );
+		$author2 = $this->create_author( 'author2' );
+		$post    = $this->create_post( $author1 );
+		$coauthors_plus->add_coauthors( $post->ID, array( $author2->user_login ), true );
+
+		$this->go_to( home_url( '/?feed=rss2' ) );
+		$GLOBALS['post'] = $post;
+
+		$links = coauthors_posts_links( null, null, null, null, false );
+
+		$this->assertStringContainsString( 'title="Posts by author1" class="author url fn" rel="author">author1</a>', $links );
+		$this->assertStringContainsString( 'title="Posts by author2" class="author url fn" rel="author">author2</a>', $links );
+		$this->assertSame( 15, has_filter( 'the_author', array( $coauthors_plus_feed_filters, 'filter_the_author_rss' ) ) );
+	}
+
+	/**
 	 * A template filter the site has removed is not added back.
 	 */
 	public function test_removed_template_filter_is_not_added_back(): void {
