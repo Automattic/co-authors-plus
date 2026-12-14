@@ -2768,35 +2768,52 @@ class CoAuthors_Plus {
 			'get'    => 'all',
 			'number' => 10,
 		);
-		$args = apply_filters( 'coauthors_search_authors_get_terms_args', $args );
-		add_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
-		$found_terms = get_terms( array_merge( array( 'taxonomy' => $this->coauthor_taxonomy ), $args ) );
-		remove_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
-
-		if ( empty( $found_terms ) ) {
-			return array();
-		}
-
-		// Get the guest author objects
-		$found_users = array();
-		foreach ( $found_terms as $found_term ) {
-			$found_user = $this->get_coauthor_by_term( $found_term );
-			if ( ! empty( $found_user ) ) {
-				$found_users[ $found_user->user_login ] = $found_user;
-			}
-		}
+		$args  = apply_filters( 'coauthors_search_authors_get_terms_args', $args );
+		$limit = isset( $args['number'] ) ? (int) $args['number'] : 0;
 
 		// Allow users to always filter out certain users if needed (e.g. administrators)
 		$ignored_authors = apply_filters( 'coauthors_edit_ignored_authors', $ignored_authors );
-		foreach ( $found_users as $key => $found_user ) {
-			// Make sure the user is contributor and above (or a custom cap)
-			if ( in_array( $found_user->user_nicename, $ignored_authors, true ) ) { // AJAX sends a list of already present *users_nicenames*
-				unset( $found_users[ $key ] );
-			} elseif ( 'wpuser' === $found_user->type && false === $found_user->has_cap( apply_filters( 'coauthors_edit_author_cap', 'edit_posts' ) ) ) {
-				unset( $found_users[ $key ] );
+		$author_cap      = apply_filters( 'coauthors_edit_author_cap', 'edit_posts' );
+
+		// Terms left out below would otherwise use up the limit, so keep reading
+		// pages of terms until the limit is met or the matches run out.
+		$found_users = array();
+		$offset      = isset( $args['offset'] ) ? (int) $args['offset'] : 0;
+		$pages       = 0;
+		add_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
+		do {
+			$found_terms = get_terms( array_merge( array( 'taxonomy' => $this->coauthor_taxonomy ), $args, array( 'offset' => $offset ) ) );
+			if ( ! is_array( $found_terms ) ) {
+				break;
 			}
-		}
-		return $found_users;
+
+			foreach ( $found_terms as $found_term ) {
+				$found_user = $this->get_coauthor_by_term( $found_term );
+				if ( empty( $found_user ) ) {
+					continue;
+				}
+
+				// AJAX sends a list of already present *users_nicenames*.
+				if ( in_array( $found_user->user_nicename, $ignored_authors, true ) ) {
+					continue;
+				}
+
+				// Make sure the user is contributor and above (or a custom cap).
+				if ( 'wpuser' === $found_user->type && false === $found_user->has_cap( $author_cap ) ) {
+					continue;
+				}
+
+				$found_users[ $found_user->user_login ] = $found_user;
+			}
+
+			$offset += $limit;
+			++$pages;
+			// ponytail: stops after 10 pages (100 terms by default), so a search matching more ineligible authors than that can still come back short.
+			$read_more = $limit > 0 && count( $found_users ) < $limit && count( $found_terms ) === $limit && $pages < 10;
+		} while ( $read_more );
+		remove_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
+
+		return $limit > 0 ? array_slice( $found_users, 0, $limit, true ) : $found_users;
 	}
 
 	/**

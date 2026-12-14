@@ -250,7 +250,7 @@ Meta box priority. Defaults to `high`.
 
 ### `coauthors_search_authors_get_terms_args`
 
-Arguments for the `get_terms()` call that finds co-authors when searching. Defaults to `search` (the search text), `get` (`all`) and `number` (`10`). Raise `number` to return more than 10 results. This search backs the classic editor meta box, the block editor's `coauthors/v1/search` endpoint and the guest author screens.
+Arguments for the `get_terms()` call that finds co-authors when searching. Defaults to `search` (the search text), `get` (`all`) and `number` (`10`). `number` is the most authors a search returns. Raise it to return more than 10. Matches the search leaves out, such as authors already on the post or users without the author capability, don't count towards it. This search backs the classic editor meta box, the block editor's `coauthors/v1/search` endpoint and the guest author screens.
 
 - **Parameters:** `array $args`
 - **File:** `php/class-coauthors-plus.php`
