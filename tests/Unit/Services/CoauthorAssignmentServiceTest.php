@@ -27,6 +27,7 @@ final class CoauthorAssignmentServiceTest extends TestCase {
 	private function service(): array {
 		$coauthors_plus                     = Mockery::mock( 'CoAuthors_Plus' );
 		$coauthors_plus->coauthor_taxonomy  = 'author';
+		$coauthors_plus->shouldReceive( 'get_coauthor_by_term' )->andReturn( false )->byDefault();
 
 		return array( new Coauthor_Assignment_Service( $coauthors_plus ), $coauthors_plus );
 	}
@@ -71,6 +72,20 @@ final class CoauthorAssignmentServiceTest extends TestCase {
 		$this->assertSame( array( 'cap-ri' ), $service->nicenames_for_post( 7 ) );
 	}
 
+	public function test_it_reads_the_nicename_of_the_coauthor_a_term_belongs_to(): void {
+		list( $service, $coauthors_plus ) = $this->service();
+
+		$terms = $this->terms( array( 'cap-alice', 'cap-gone' ) );
+		Functions\when( 'wp_get_object_terms' )->justReturn( $terms );
+		Functions\when( 'is_wp_error' )->justReturn( false );
+
+		$coauthors_plus->shouldReceive( 'get_coauthor_by_term' )
+			->with( $terms[0] )
+			->andReturn( (object) array( 'user_nicename' => 'alice-pen' ) );
+
+		$this->assertSame( array( 'alice-pen', 'gone' ), $service->nicenames_for_post( 7 ) );
+	}
+
 	public function test_it_returns_no_nicenames_when_the_taxonomy_query_fails(): void {
 		list( $service ) = $this->service();
 
@@ -98,12 +113,13 @@ final class CoauthorAssignmentServiceTest extends TestCase {
 	public function test_it_inserts_at_the_requested_position(): void {
 		list( $service, $coauthors_plus ) = $this->service();
 
-		Functions\when( 'wp_get_object_terms' )->justReturn( $this->terms( array( 'cap-alice', 'cap-bob' ) ) );
+		$terms = $this->terms( array( 'cap-alice', 'cap-bob' ) );
+		Functions\when( 'wp_get_object_terms' )->justReturn( $terms );
 		Functions\when( 'is_wp_error' )->justReturn( false );
 
 		$coauthors_plus->shouldReceive( 'add_coauthors' )
 			->once()
-			->with( 7, array( 'alice', 'carol', 'bob' ), false )
+			->with( 7, array( $terms[0], 'carol', $terms[1] ), false )
 			->andReturn( true );
 
 		$this->assertTrue( $service->add_at_position( 7, 'carol', 1 ) );
@@ -112,12 +128,13 @@ final class CoauthorAssignmentServiceTest extends TestCase {
 	public function test_it_appends_when_the_position_is_past_the_end(): void {
 		list( $service, $coauthors_plus ) = $this->service();
 
-		Functions\when( 'wp_get_object_terms' )->justReturn( $this->terms( array( 'cap-alice' ) ) );
+		$terms = $this->terms( array( 'cap-alice' ) );
+		Functions\when( 'wp_get_object_terms' )->justReturn( $terms );
 		Functions\when( 'is_wp_error' )->justReturn( false );
 
 		$coauthors_plus->shouldReceive( 'add_coauthors' )
 			->once()
-			->with( 7, array( 'alice', 'carol' ), false )
+			->with( 7, array( $terms[0], 'carol' ), false )
 			->andReturn( true );
 
 		$this->assertTrue( $service->add_at_position( 7, 'carol', 99 ) );
@@ -133,7 +150,11 @@ final class CoauthorAssignmentServiceTest extends TestCase {
 	public function test_it_reports_a_change_even_when_add_coauthors_returns_false(): void {
 		list( $service, $coauthors_plus ) = $this->service();
 
-		Functions\when( 'wp_get_object_terms' )->justReturn( array() );
+		// Empty before the write, carrying the term after it: the false from
+		// add_coauthors() hid a successful write.
+		Functions\expect( 'wp_get_object_terms' )
+			->twice()
+			->andReturn( array(), $this->terms( array( 'cap-carol' ) ) );
 		Functions\when( 'is_wp_error' )->justReturn( false );
 
 		$coauthors_plus->shouldReceive( 'add_coauthors' )
@@ -142,6 +163,25 @@ final class CoauthorAssignmentServiceTest extends TestCase {
 			->andReturn( false );
 
 		$this->assertTrue( $service->add_at_position( 7, 'carol', 0 ) );
+	}
+
+	/**
+	 * When add_coauthors() returns false AND the re-read shows the co-author
+	 * never landed on the post, the write genuinely failed, and saying so is
+	 * what stops an import counting the post as linked.
+	 */
+	public function test_it_reports_failure_when_the_write_does_not_land(): void {
+		list( $service, $coauthors_plus ) = $this->service();
+
+		Functions\when( 'wp_get_object_terms' )->justReturn( array() );
+		Functions\when( 'is_wp_error' )->justReturn( false );
+
+		$coauthors_plus->shouldReceive( 'add_coauthors' )
+			->once()
+			->with( 7, array( 'carol' ), false )
+			->andReturn( false );
+
+		$this->assertFalse( $service->add_at_position( 7, 'carol', 0 ) );
 	}
 
 	/**

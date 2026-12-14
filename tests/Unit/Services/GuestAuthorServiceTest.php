@@ -40,7 +40,7 @@ final class GuestAuthorServiceTest extends TestCase {
 			array(
 				'key'               => 'description',
 				'group'             => 'about',
-				'sanitize_function' => 'wp_filter_post_kses',
+				'sanitize_function' => 'wp_kses_post',
 			),
 		);
 	}
@@ -103,7 +103,7 @@ final class GuestAuthorServiceTest extends TestCase {
 				return 'clean:' . $value;
 			}
 		);
-		Functions\expect( 'wp_filter_post_kses' )->once()->andReturnUsing(
+		Functions\expect( 'wp_kses_post' )->once()->andReturnUsing(
 			static function ( $value ) {
 				return 'kses:' . $value;
 			}
@@ -140,7 +140,7 @@ final class GuestAuthorServiceTest extends TestCase {
 		list( $service, $guest_authors ) = $this->service();
 
 		Functions\when( 'sanitize_text_field' )->returnArg();
-		Functions\when( 'wp_filter_post_kses' )->returnArg();
+		Functions\when( 'wp_kses_post' )->returnArg();
 
 		$guest_authors->shouldReceive( 'create' )
 			->once()
@@ -191,5 +191,29 @@ final class GuestAuthorServiceTest extends TestCase {
 			->andReturn( $expected );
 
 		$this->assertSame( $expected, $service->find_by( 'user_login', 'jane-doe' ) );
+	}
+	/**
+	 * The sanitiser is exposed on its own so the CLI creator can share it. An
+	 * absent key stays absent — unlike profile(), which fills gaps with empty
+	 * strings — so a caller can distinguish "not supplied" from "cleared".
+	 */
+	public function test_sanitize_profile_skips_absent_keys_and_drops_undeclared_ones(): void {
+		list( $service ) = $this->service();
+
+		Functions\expect( 'sanitize_text_field' )->once()->andReturnUsing(
+			static function ( $value ) {
+				return 'clean:' . $value;
+			}
+		);
+
+		$this->assertSame(
+			array( 'display_name' => 'clean:Jane Doe' ),
+			$service->sanitize_profile(
+				array(
+					'display_name' => 'Jane Doe',
+					'linked_account' => 'jane-doe',
+				)
+			)
+		);
 	}
 }
