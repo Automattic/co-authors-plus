@@ -976,6 +976,13 @@ class AddCoauthorsTest extends TestCase {
 			)
 		);
 
+		// Proactive registration may already have created author2's term.
+		$existing_term = $this->_cap->get_author_term( $this->author2 );
+		if ( $existing_term ) {
+			wp_delete_term( $existing_term->term_id, $this->_cap->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $this->author2->user_nicename, 'co-authors-plus' );
+		}
+
 		/*
 		 * Fail term insertion only for author2's prefixed slug. Only
 		 * update_author_term() passes a slug argument, so the later insert

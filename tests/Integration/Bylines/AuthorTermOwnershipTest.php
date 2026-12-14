@@ -140,6 +140,13 @@ class AuthorTermOwnershipTest extends TestCase {
 		$this->_cap->update_author_term( $jordan );
 
 		$other = $this->create_author( 'cap-jordan' );
+		// Registration creates the user's own doubled-prefix term. Remove it
+		// to assert that another user's term is not mistaken for theirs.
+		$own_term = $this->_cap->get_author_term( $other );
+		if ( $own_term ) {
+			wp_delete_term( $own_term->term_id, $this->_cap->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $other->user_nicename, 'co-authors-plus' );
+		}
 		$this->assertFalse( $this->_cap->get_author_term( $other ) );
 
 		$this->assertSame( 'cap-cap-jordan', $this->_cap->update_author_term( $other )->slug );
@@ -244,6 +251,12 @@ class AuthorTermOwnershipTest extends TestCase {
 
 	public function test_an_unprefixed_term_still_belongs_to_the_user_it_was_made_for(): void {
 		$user = $this->create_author( 'legacy' );
+		// Registration creates the prefixed term; remove it to model a legacy term.
+		$prefixed_term = $this->_cap->get_author_term( $user );
+		if ( $prefixed_term ) {
+			wp_delete_term( $prefixed_term->term_id, $this->_cap->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $user->user_nicename, 'co-authors-plus' );
+		}
 		wp_insert_term( 'legacy', $this->_cap->coauthor_taxonomy, array( 'slug' => 'legacy' ) );
 
 		$this->assertSame( 'legacy', $this->_cap->get_author_term( $user )->slug );
@@ -260,6 +273,12 @@ class AuthorTermOwnershipTest extends TestCase {
 
 	public function test_an_unprefixed_term_still_belongs_to_a_user_starting_cap(): void {
 		$user = $this->create_author( 'cap-legacy' );
+		// Registration creates the doubled-prefix term; remove it to model a legacy term.
+		$prefixed_term = $this->_cap->get_author_term( $user );
+		if ( $prefixed_term ) {
+			wp_delete_term( $prefixed_term->term_id, $this->_cap->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $user->user_nicename, 'co-authors-plus' );
+		}
 		wp_insert_term( 'cap-legacy', $this->_cap->coauthor_taxonomy, array( 'slug' => 'cap-legacy' ) );
 
 		$this->assertSame( 'cap-legacy', $this->_cap->get_author_term( $user )->slug );
@@ -467,9 +486,14 @@ class AuthorTermOwnershipTest extends TestCase {
 	}
 
 	public function test_a_byline_shows_the_owner_of_an_unprefixed_term_starting_cap(): void {
-		$owner   = $this->create_author( 'cap-legacy' );
-		$post_id = $this->create_post( $owner )->ID;
-		$this->create_author( 'legacy' );
+		$owner       = $this->create_author( 'cap-legacy' );
+		$post_id     = $this->create_post( $owner )->ID;
+		$other       = $this->create_author( 'legacy' );
+		$legacy_term = $this->_cap->get_author_term( $other );
+		if ( $legacy_term ) {
+			wp_delete_term( $legacy_term->term_id, $this->_cap->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $other->user_nicename, 'co-authors-plus' );
+		}
 		wp_delete_term( $this->_cap->get_author_term( $owner )->term_id, $this->_cap->coauthor_taxonomy );
 		wp_cache_delete( 'author-term-cap-legacy', 'co-authors-plus' );
 		$this->set_orphaned_term( $post_id, 'cap-legacy', 'cap-legacy' );

@@ -196,6 +196,52 @@ class SearchAuthorsTest extends TestCase {
 	}
 
 	/**
+	 * Checks that demoted users do not use up the search result limit.
+	 *
+	 * @covers ::search_authors
+	 */
+	public function test_search_authors_finds_eligible_author_after_demoted_users(): void {
+		$eligible = $this->create_author( 'zzzzsearchableauthor' );
+
+		for ( $index = 1; $index <= 10; $index++ ) {
+			$demoted = $this->create_author( sprintf( 'demotedsearch%02d', $index ) );
+			$demoted->set_role( 'subscriber' );
+		}
+
+		$authors = $this->_cap->search_authors( 'search' );
+
+		$this->assertArrayHasKey( $eligible->user_login, $authors );
+	}
+
+	/**
+	 * Checks that a negative filtered offset uses WordPress's absint behavior.
+	 *
+	 * @covers ::search_authors
+	 */
+	public function test_search_authors_normalizes_negative_filtered_offset(): void {
+		$eligible = $this->create_author( 'zzzzsearchableauthor' );
+
+		for ( $index = 1; $index <= 15; $index++ ) {
+			$demoted = $this->create_author( sprintf( 'demotedsearch%02d', $index ) );
+			$demoted->set_role( 'subscriber' );
+		}
+
+		$negative_offset = static function ( $args ) {
+			$args['offset'] = -5;
+			return $args;
+		};
+		add_filter( 'coauthors_search_authors_get_terms_args', $negative_offset );
+
+		try {
+			$authors = $this->_cap->search_authors( 'search' );
+		} finally {
+			remove_filter( 'coauthors_search_authors_get_terms_args', $negative_offset );
+		}
+
+		$this->assertArrayHasKey( $eligible->user_login, $authors );
+	}
+
+	/**
 	 * Checks that a linked profile makes a user without the author capability searchable.
 	 *
 	 * @covers ::search_authors
