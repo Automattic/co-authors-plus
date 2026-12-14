@@ -45,7 +45,7 @@ import './style.css';
  * The Render component that will be populated with data from
  * the select and methods from dispatch as composed below.
  *
- * @return {JSX.Element} Document sidebar panel component.
+ * @return {Element} Document sidebar panel component.
  */
 const CoAuthors = () => {
 	/**
@@ -119,7 +119,7 @@ const CoAuthors = () => {
 	/**
 	 * Threshold filter for determining when a search query is preformed.
 	 *
-	 * @param {integer} threshold length threshold. default 2.
+	 * @param {number} threshold length threshold. default 2.
 	 */
 	const threshold = applyFilters( 'coAuthors.search.threshold', 2 );
 
@@ -135,17 +135,16 @@ const CoAuthors = () => {
 
 		try {
 			const response = await apiFetch( {
-				path: `/coauthors/v1/search/?q=${ query }&existing_authors=${ existingAuthors }`,
+				path: `/coauthors/v1/search/?q=${ encodeURIComponent(
+					query
+				) }&existing_authors=${ encodeURIComponent(
+					existingAuthors
+				) }`,
 				method: 'GET',
 			} );
-			const formattedAuthors = ( ( items ) => {
-				if ( items.length > 0 ) {
-					return items.map( ( item ) => formatAuthorData( item ) );
-				}
-				return [];
-			} )( response );
-
-			setDropdownOptions( formattedAuthors );
+			setDropdownOptions(
+				response.map( ( item ) => formatAuthorData( item ) )
+			);
 		} catch ( error ) {
 			console.log( error ); // eslint-disable-line no-console
 		}

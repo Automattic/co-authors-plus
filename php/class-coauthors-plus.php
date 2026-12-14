@@ -3,6 +3,8 @@
  * @package Automattic\CoAuthorsPlus
  */
 
+use CoAuthors\Prefix;
+
 class CoAuthors_Plus {
 
 	// Name for the taxonomy we're using to store relationships
@@ -54,6 +56,38 @@ class CoAuthors_Plus {
 	private $processing_rest_save = false;
 
 	/**
+	 * Post a co-author may save as the post author, set once core has verified the save nonce.
+	 *
+	 * @var int
+	 */
+	private $coauthor_save_post_id = 0;
+
+	/**
+	 * Post type of the post being written, while wp_insert_post() runs.
+	 *
+	 * Core checks the author taxonomy's assign_terms cap for `tax_input` without
+	 * saying which post the terms are for, so filter_assign_author_terms_cap()
+	 * reads the post type from here. Set at wp_insert_post_data, cleared at wp_insert_post.
+	 *
+	 * @var string|null
+	 */
+	private $saving_post_type = null;
+
+	/**
+	 * Users being deleted from the network in this request, keyed by ID.
+	 *
+	 * @var array<int, true>
+	 */
+	private $network_deleted_user_ids = array();
+
+	/**
+	 * Sites each user was removed from without a reassignment in this request.
+	 *
+	 * @var array<int, int[]>
+	 */
+	private $sites_removed_from_without_reassign = array();
+
+	/**
 	 * @var CoAuthors_Guest_Authors
 	 */
 	public $guest_authors;
@@ -65,6 +99,8 @@ class CoAuthors_Plus {
 	 * instance has no global side effects.
 	 */
 	public function register_hooks(): void {
+
+		add_action( 'init', array( $this, 'register_react_jsx_runtime_fallback' ), 0 );
 
 		// Register our models
 		add_action( 'init', array( $this, 'action_init' ) );
@@ -82,9 +118,12 @@ class CoAuthors_Plus {
 		add_action( 'save_post', array( $this, 'coauthors_update_post' ), 10, 2 );
 		// Filter to set the post_author field when wp_insert_post is called
 		add_filter( 'wp_insert_post_data', array( $this, 'coauthors_set_post_author_field' ), 10, 2 );
+		add_action( 'wp_insert_post', array( $this, 'clear_saving_post_type' ) );
 
 		// Action to reassign posts when a guest author is deleted
-		add_action( 'delete_user', array( $this, 'delete_user_action' ) );
+		add_action( 'delete_user', array( $this, 'delete_user_action' ), 10, 2 );
+		add_action( 'remove_user_from_blog', array( $this, 'remove_user_from_blog_action' ), 10, 3 );
+		add_action( 'wpmu_delete_user', array( $this, 'action_wpmu_delete_user' ) );
 
 		// Keep an existing co-author's search term (and its cache) in step when the user's profile changes.
 		add_action( 'profile_update', array( $this, 'update_author_term_on_profile_update' ) );
@@ -95,7 +134,8 @@ class CoAuthors_Plus {
 		add_action( 'wp_ajax_coauthors_ajax_suggest', array( $this, 'ajax_suggest' ) );
 
 		// Filter to allow co-authors to edit posts
-		add_filter( 'user_has_cap', array( $this, 'filter_user_has_cap' ), 10, 3 );
+		add_filter( 'map_meta_cap', array( $this, 'filter_map_meta_cap' ), 10, 4 );
+		add_action( 'check_admin_referer', array( $this, 'allow_coauthor_save' ), 10, 2 );
 
 		// Handle the custom co-author meta box
 		add_action( 'add_meta_boxes', array( $this, 'add_coauthors_box' ) );
@@ -112,7 +152,7 @@ class CoAuthors_Plus {
 
 		// Make sure we've correctly set data on guest author pages
 		add_action( 'posts_selection', array( $this, 'fix_author_page' ) ); // Use posts_selection since it's after WP_Query has built the request, and before it's queried any posts.
-		add_action( 'the_post', array( $this, 'fix_author_page' ) );
+		add_action( 'the_post', array( $this, 'fix_author_page_for_main_query_post' ), 10, 2 );
 
 		// Support for Edit Flow's calendar and story budget
 		add_filter( 'ef_calendar_item_information_fields', array( $this, 'filter_ef_calendar_item_information_fields' ), 10, 2 );
@@ -141,18 +181,58 @@ class CoAuthors_Plus {
 		// Block editor assets for the sidebar plugin.
 		add_action( 'enqueue_block_editor_assets', array( $this, 'enqueue_sidebar_plugin_assets' ) );
 
+		// The asset loaders skip a missing build/ silently, so say so instead.
+		if ( ! file_exists( dirname( COAUTHORS_PLUS_FILE ) . '/build/index.asset.php' ) ) {
+			add_action( 'admin_notices', array( $this, 'missing_build_notice' ) );
+		}
+
 		// REST API: Depending on user capabilities, hide author term description.
 		add_action( 'rest_prepare_author', array( $this, 'conditionally_hide_author_term_description' ) );
+		add_filter( 'rest_author_query', array( $this, 'filter_author_terms_orderby' ) );
 
-		// Add Bulk Edit support on supported versions of WordPress.
-		global $wp_version;
-		if ( version_compare( $wp_version, '6.3', '>=' ) ) {
-			// Add Co-Author select field to the Bulk Edit actions form.
-			add_action( 'bulk_edit_custom_box', array( $this, '_action_bulk_edit_custom_box' ), 10, 2 );
+		// XML-RPC: Apply the same rule to author terms.
+		add_filter( 'xmlrpc_prepare_term', array( $this, 'conditionally_hide_xmlrpc_author_term_description' ) );
+		add_action( 'xmlrpc_call', array( $this, 'filter_xmlrpc_author_terms_orderby' ) );
 
-			// Update Co-Authors when bulk editing posts.
-			add_action( 'bulk_edit_posts', array( $this, 'action_bulk_edit_update_coauthors' ), 10, 2 );
+		// Add Co-Author select field to the Bulk Edit actions form.
+		add_action( 'bulk_edit_custom_box', array( $this, '_action_bulk_edit_custom_box' ), 10, 2 );
+
+		// Update Co-Authors when bulk editing posts.
+		add_action( 'bulk_edit_posts', array( $this, 'action_bulk_edit_update_coauthors' ), 10, 2 );
+	}
+
+	/**
+	 * Register the react-jsx-runtime script on WordPress versions without it.
+	 *
+	 * The built block editor scripts depend on this handle, which core registers
+	 * from WordPress 6.6. A script with an unregistered dependency is never printed,
+	 * so on older versions the Authors panel and the blocks would not load.
+	 *
+	 * Remove this once the plugin requires WordPress 6.6 or later.
+	 */
+	public function register_react_jsx_runtime_fallback(): void {
+		if ( wp_script_is( 'react-jsx-runtime', 'registered' ) ) {
+			return;
 		}
+
+		wp_register_script( 'react-jsx-runtime', false, array( 'react' ), COAUTHORS_PLUS_VERSION, true );
+		wp_add_inline_script(
+			'react-jsx-runtime',
+			'window.ReactJSXRuntime = ( function ( React ) {
+				function withKey( props, key ) {
+					return undefined === key ? props : Object.assign( {}, props, { key: key } );
+				}
+				return {
+					Fragment: React.Fragment,
+					jsx: function ( type, props, key ) {
+						return React.createElement( type, withKey( props, key ) );
+					},
+					jsxs: function ( type, props, key ) {
+						return React.createElement.apply( null, [ type, withKey( props, key ) ].concat( props.children ) );
+					},
+				};
+			}( window.React ) );'
+		);
 	}
 
 	/**
@@ -178,6 +258,34 @@ class CoAuthors_Plus {
 			$coauthors_plus_template_filters->register_hooks();
 		}
 
+		$this->maybe_register_feed_filters();
+	}
+
+	/**
+	 * Apply co-author bylines to feeds, unless a site opts out.
+	 *
+	 * Split out of self::action_init() so that the registration can be exercised on
+	 * its own without re-running every other hook that method wires up.
+	 *
+	 * @return void
+	 */
+	public function maybe_register_feed_filters(): void {
+		/**
+		 * Filter whether co-author bylines are applied to feeds.
+		 *
+		 * Feed markup is generated by WordPress core rather than the theme, so unlike
+		 * `coauthors_auto_apply_template_tags` this defaults to true. Return false to
+		 * leave feed bylines resolving from `post_author`.
+		 *
+		 * @param bool $filter_feed_authors Whether to filter feed authors. Default true.
+		 */
+		if ( ! apply_filters( 'coauthors_filter_feed_authors', true ) ) {
+			return;
+		}
+
+		global $coauthors_plus_feed_filters;
+		$coauthors_plus_feed_filters = new CoAuthors_Feed_Filters();
+		$coauthors_plus_feed_filters->register_hooks();
 	}
 
 	/**
@@ -214,7 +322,8 @@ class CoAuthors_Plus {
 	 * for posts and users where Co Authors is enabled
 	 */
 	public function enqueue_sidebar_plugin_assets(): void {
-		if ( $this->is_post_type_enabled() && $this->current_user_can_set_authors() ) {
+		$post_type = $this->get_current_post_type();
+		if ( $this->is_post_type_enabled( $post_type ) && $this->current_user_can_set_authors( $post_type ) ) {
 			$asset_file = dirname( COAUTHORS_PLUS_FILE ) . '/build/index.asset.php';
 
 			if ( ! file_exists( $asset_file ) ) {
@@ -253,6 +362,29 @@ class CoAuthors_Plus {
 	}
 
 	/**
+	 * Tell administrators that the build directory is missing.
+	 *
+	 * Without build/, the blocks aren't registered and the block editor's Authors
+	 * panel doesn't load, and nothing says why. The Packagist package and Git
+	 * checkouts don't include build/.
+	 *
+	 * @since 4.2.0
+	 */
+	public function missing_build_notice(): void {
+		if ( ! current_user_can( 'activate_plugins' ) ) {
+			return;
+		}
+
+		$message = sprintf(
+			/* translators: %s: URL of the "Installing with Composer" documentation. */
+			__( 'Co-Authors Plus is missing its build directory, so its blocks and the block editor\'s Authors panel will not work. Install the WordPress.org release, or see <a href="%s">Installing with Composer</a>.', 'co-authors-plus' ),
+			esc_url( 'https://github.com/Automattic/co-authors-plus/blob/main/docs/upgrading-to-4.0.md#installing-with-composer' )
+		);
+
+		echo '<div class="notice notice-error"><p>' . wp_kses( $message, array( 'a' => array( 'href' => array() ) ) ) . '</p></div>';
+	}
+
+	/**
 	 * Register the 'author' taxonomy and add post type support
 	 */
 	public function action_init_late(): void {
@@ -267,11 +399,34 @@ class CoAuthors_Plus {
 			'query_var'    => false,
 			'rewrite'      => false,
 			'public'       => false,
-			'sort'         => true,
-			'args'         => array( 'orderby' => 'term_order' ),
-			'show_ui'      => false,
-			'show_in_rest' => true,
-			'rest_base'    => 'coauthors',
+
+			/*
+			 * 'sort' and the 'term_order' args are what make byline order work, so
+			 * do not drop them. 'sort' => true makes wp_set_object_terms() write
+			 * wp_term_relationships.term_order in the order the slugs are passed,
+			 * and 'args' forces every wp_get_object_terms() call for this taxonomy
+			 * to read back in that order. Without the pair, bylines come back in an
+			 * arbitrary order. See AddCoauthorsTest for the round-trip coverage.
+			 */
+			'sort'                  => true,
+			'args'                  => array( 'orderby' => 'term_order' ),
+			'show_ui'               => false,
+			'show_in_rest'          => true,
+			'rest_base'             => 'coauthors',
+			'rest_controller_class' => \CoAuthors\API\Endpoints\Author_Terms_Controller::class,
+		);
+
+		// Core checks this cap before writing terms from REST `coauthors` or `tax_input`.
+		// filter_assign_author_terms_cap() grants it only to users who can set authors.
+		// A term's slug decides who its bylines resolve to, so only the plugin writes
+		// terms (through wp_insert_term() and wp_update_term(), which check no caps).
+		// Without this, core falls back to `manage_categories` for its term screens,
+		// admin-ajax, XML-RPC and REST routes.
+		$args['capabilities'] = array(
+			'manage_terms' => 'do_not_allow',
+			'edit_terms'   => 'do_not_allow',
+			'delete_terms' => 'do_not_allow',
+			'assign_terms' => 'coauthors_assign_author_terms',
 		);
 
 		// If we use the nasty SQL query, we need our custom callback. Otherwise, we still need to flush cache.
@@ -282,6 +437,7 @@ class CoAuthors_Plus {
 		}
 
 		register_taxonomy( $this->coauthor_taxonomy, $this->supported_post_types(), $args );
+		add_filter( 'map_meta_cap', array( $this, 'filter_assign_author_terms_cap' ), 10, 3 );
 
 		// Bridge REST API saves to add_coauthors() for post_author sync and legacy filter compatibility.
 		foreach ( $this->supported_post_types() as $post_type ) {
@@ -341,6 +497,8 @@ class CoAuthors_Plus {
 			'customize_changeset',
 			'wp_template',
 			'wp_template_part',
+			// Synced patterns gained 'author' support in WordPress 7.2 (core ticket #66307), but bylines do not apply to them.
+			'wp_block',
 		);
 
 		foreach ( $post_types as $key => $name ) {
@@ -358,7 +516,7 @@ class CoAuthors_Plus {
 
 		// Only memoise once every post type has had a chance to register. The first
 		// call can arrive before `init` — a capability check during bootstrap (e.g.
-		// kses_init() on set_current_user calling current_user_can()) reaches this
+		// kses_init() on set_current_user calling current_user_can()) used to reach this
 		// method via filter_user_has_cap() → get_to_be_filtered_caps(). Caching then
 		// would freeze a list containing only the built-in post types, permanently
 		// excluding every custom post type registered on `init` and hiding the
@@ -389,10 +547,15 @@ class CoAuthors_Plus {
 	 * Get a guest author object by a specific type of key
 	 *
 	 * @param string $key Key to search by (slug,email)
-	 * @param string $value Value to search for
+	 * @param string|int $value Value to search for
 	 * @return object|false The co-author on success, false on failure
 	 */
 	public function get_coauthor_by( $key, $value, $force = false ) {
+
+		// Request data can be an array, e.g. ?user_nicename[]=x, and the lookups below need a string.
+		if ( ! is_scalar( $value ) ) {
+			return false;
+		}
 
 		// If Guest Authors are enabled, prioritize those profiles
 		if ( $this->is_guest_authors_enabled() && isset( $this->guest_authors ) ) {
@@ -472,8 +635,49 @@ class CoAuthors_Plus {
 			$user  = get_user_by( $key, $value );
 		}
 
+		if ( ! $user && 'slug' === $key ) {
+			$user = $this->get_user_by_author_term_name( $value );
+		}
+
 		if ( false === $user ) {
 			return null;
+		}
+
+		return $user;
+	}
+
+	/**
+	 * Find a WP user through the name of their author term.
+	 *
+	 * The term slug is a sanitize_title() copy of the user_nicename, so a
+	 * nicename that sanitize_title() changes (e.g. "john doe" from a direct
+	 * DB write or the pre_user_nicename filter) can't be found by slug. The
+	 * term name holds the user_login, so use that instead.
+	 *
+	 * @since 4.2.1
+	 * @see https://github.com/Automattic/co-authors-plus/issues/142
+	 *
+	 * @param string $slug Unprefixed author term slug.
+	 * @return WP_User|false
+	 */
+	private function get_user_by_author_term_name( string $slug ) {
+		if ( sanitize_title( $slug ) !== $slug ) {
+			return false;
+		}
+
+		$term = get_term_by( 'slug', Prefix::prefix_slug( $slug ), $this->coauthor_taxonomy );
+		if ( ! $term ) {
+			$term = get_term_by( 'slug', $slug, $this->coauthor_taxonomy );
+		}
+		if ( ! $term ) {
+			return false;
+		}
+
+		$user = get_user_by( 'login', $term->name );
+
+		// The login could belong to someone else, so the nicename must match too.
+		if ( ! $user || sanitize_title( $user->user_nicename ) !== $slug ) {
+			return false;
 		}
 
 		return $user;
@@ -491,18 +695,29 @@ class CoAuthors_Plus {
 	public function is_post_type_enabled( $post_type = null ): bool {
 
 		if ( ! $post_type ) {
-			$post_type = get_post_type();
-			// get_current_screen() is only available once the admin screen is initialised.
-			// Bail out of the screen look-up when the function does not exist yet — e.g.
-			// when save_post fires during plugins_loaded from a third-party plugin, or
-			// during a REST / WP-CLI request where the admin screen is never set up.
-			if ( ! $post_type && is_admin() && function_exists( 'get_current_screen' ) ) {
-				$screen    = get_current_screen();
-				$post_type = $screen ? $screen->post_type : '';
-			}
+			$post_type = $this->get_current_post_type();
 		}
 
 		return in_array( $post_type, $this->supported_post_types() );
+	}
+
+	/**
+	 * Get the post type of the current post, or of the current admin screen.
+	 *
+	 * @return string Post type, or an empty string when there is none.
+	 */
+	private function get_current_post_type(): string {
+		$post_type = get_post_type();
+		// get_current_screen() is only available once the admin screen is initialised.
+		// Bail out of the screen look-up when the function does not exist yet — e.g.
+		// when save_post fires during plugins_loaded from a third-party plugin, or
+		// during a REST / WP-CLI request where the admin screen is never set up.
+		if ( ! $post_type && is_admin() && function_exists( 'get_current_screen' ) ) {
+			$screen    = get_current_screen();
+			$post_type = $screen ? $screen->post_type : '';
+		}
+
+		return (string) $post_type;
 	}
 
 	/**
@@ -520,7 +735,8 @@ class CoAuthors_Plus {
 	 * Adds a custom 'Authors' box
 	 */
 	public function add_coauthors_box(): void {
-		if ( $this->is_post_type_enabled() && $this->current_user_can_set_authors() ) {
+		$post_type = $this->get_current_post_type();
+		if ( $this->is_post_type_enabled( $post_type ) && $this->current_user_can_set_authors( $post_type ) ) {
 			if ( false === $this->is_block_editor() ) {
 				add_meta_box( $this->coauthors_meta_box_name, apply_filters( 'coauthors_meta_box_title', __( 'Authors', 'co-authors-plus' ) ), array( $this, 'coauthors_meta_box' ), get_post_type(), apply_filters( 'coauthors_meta_box_context', 'side' ), apply_filters( 'coauthors_meta_box_priority', 'high' ) );
 			}
@@ -581,7 +797,7 @@ class CoAuthors_Plus {
 						<?php echo get_avatar( $coauthor->ID, 96, '', '', array( 'user_type' => $user_type ) ); ?>
 						<span id="<?php echo esc_attr( 'coauthor-readonly-' . $count ); ?>" class="coauthor-tag">
 							<input type="text" name="coauthorsinput[]" readonly="readonly" value="<?php echo esc_attr( $coauthor->display_name ); ?>" />
-							<input type="text" name="coauthors[]" value="<?php echo esc_attr( $coauthor->user_login ); ?>" />
+							<input type="text" name="coauthors[]" value="<?php echo esc_attr( rawurldecode( $coauthor->user_nicename ) ); ?>" />
 							<input type="text" name="coauthorsemails[]" value="<?php echo esc_attr( $coauthor->user_email ); ?>" />
 							<input type="text" name="coauthorsnicenames[]" value="<?php echo esc_attr( $coauthor->user_nicename ); ?>" />
 							<input type="hidden" name="coauthorsavatars[]" value="<?php echo esc_url( $avatar_url ); ?>" />
@@ -670,14 +886,17 @@ class CoAuthors_Plus {
 	 */
 	public function _filter_manage_posts_custom_column( $column_name, $post_id ): void {
 		if ( 'coauthors' === $column_name ) {
-			$authors = get_coauthors( $post_id );
+			$authors   = get_coauthors( $post_id );
+			$post_type = get_post_type( $post_id );
+
+			// Only quick edit reads the email and login, and only users who can set authors get it.
+			$can_set_authors = $this->current_user_can_set_authors( $post_type );
 
 			$count = 1;
 			foreach ( $authors as $author ) :
 				$args = array(
 					'author_name' => $author->user_nicename,
 				);
-				$post_type = get_post_type( $post_id );
 				if ( 'post' !== $post_type ) {
 					$args['post_type'] = $post_type;
 				}
@@ -686,9 +905,11 @@ class CoAuthors_Plus {
 				?>
 				<a href="<?php echo esc_url( $author_filter_url ); ?>"
 				data-user_nicename="<?php echo esc_attr( $author->user_nicename ); ?>"
+				<?php if ( $can_set_authors ) : ?>
 				data-user_email="<?php echo esc_attr( $author->user_email ); ?>"
-				data-display_name="<?php echo esc_attr( $author->display_name ); ?>"
 				data-user_login="<?php echo esc_attr( $author->user_login ); ?>"
+				<?php endif; ?>
+				data-display_name="<?php echo esc_attr( $author->display_name ); ?>"
 				data-avatar="<?php echo esc_attr( get_avatar_url( $author->ID, array( 'user_type' => $user_type ) ) ); ?>"
 				><?php echo esc_html( $author->display_name ); ?></a><?php echo ( $count < count( $authors ) ) ? ',' : ''; ?>
 				<?php
@@ -776,8 +997,10 @@ class CoAuthors_Plus {
 	 * @param int $user_id ID of the currently-listed user.
 	 */
 	private function render_users_linked_author_column( $user_id ): string {
-		$author_info = $this->get_coauthor_by( 'id', $user_id, false );
-		if ( ! $author_info || 'guest-author' !== $author_info->type ) {
+		// Not get_coauthor_by( 'id' ): it checks guest author post IDs first, and this is a user ID.
+		$user        = get_userdata( $user_id );
+		$author_info = $user ? $this->get_coauthor_by( 'linked_account', $user->user_login ) : false;
+		if ( ! $author_info ) {
 			return '';
 		}
 
@@ -793,7 +1016,7 @@ class CoAuthors_Plus {
 	 * Quick Edit co-authors box.
 	 */
 	public function _action_quick_edit_custom_box( $column_name, $post_type ): void {
-		if ( 'coauthors' !== $column_name || ! $this->is_post_type_enabled( $post_type ) || ! $this->current_user_can_set_authors() ) {
+		if ( 'coauthors' !== $column_name || ! $this->is_post_type_enabled( $post_type ) || ! $this->current_user_can_set_authors( $post_type ) ) {
 			return;
 		}
 		?>
@@ -841,7 +1064,7 @@ class CoAuthors_Plus {
 		$term_id = $wpdb->get_results( $wpdb->prepare( "SELECT term_id FROM $wpdb->term_taxonomy WHERE term_taxonomy_id = %d ", $tt_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Single term lookup for post count update, result changes frequently.
 
 		$term     = get_term_by( 'id', $term_id[0]->term_id, $taxonomy );
-		$coauthor = $this->get_coauthor_by( 'user_nicename', $term->slug );
+		$coauthor = $this->get_coauthor_by_term( $term );
 		if ( ! $coauthor ) {
 			return new WP_Error( 'missing-coauthor', __( 'No co-author exists for that term', 'co-authors-plus' ) );
 		}
@@ -859,7 +1082,7 @@ class CoAuthors_Plus {
 	public function update_author_term_post_count( $term ) {
 		global $wpdb;
 
-		$coauthor = $this->get_coauthor_by( 'user_nicename', $term->slug );
+		$coauthor = $this->get_coauthor_by_term( $term );
 		if ( ! $coauthor ) {
 			return new WP_Error( 'missing-coauthor', __( 'No co-author exists for that term', 'co-authors-plus' ) );
 		}
@@ -883,7 +1106,7 @@ class CoAuthors_Plus {
 		$query .= $wpdb->prepare( " GROUP BY {$wpdb->posts}.ID HAVING MAX( IF ( {$wpdb->term_taxonomy}.taxonomy = '%s', IF ( {$having_terms},2,1 ),0 ) ) <> 1 ", $this->coauthor_taxonomy ); //phpcs:ignore
 
 		$count = $wpdb->query( $query ); // phpcs:ignore
-		$wpdb->update( $wpdb->term_taxonomy, array( 'count' => $count ), array( 'term_taxonomy_id' => $term->term_taxonomy_id ) );
+		$wpdb->update( $wpdb->term_taxonomy, array( 'count' => $count ), array( 'term_taxonomy_id' => $term->term_taxonomy_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Core has no API to set a term count directly.
 
 		wp_cache_delete( 'author-term-' . $coauthor->user_nicename, 'co-authors-plus' );
 	}
@@ -896,6 +1119,8 @@ class CoAuthors_Plus {
 	 * - Standard single-author archive queries ($query->is_author()).
 	 * - Programmatic queries using `author__in` (array of IDs).
 	 *
+	 * Returns false when `author__not_in` leaves the query with no author clause.
+	 *
 	 * Note: WordPress sets is_author = true for any non-empty `author` value,
 	 * including comma-separated strings, so the comma-separated case is already
 	 * covered by the is_author() check. Multi-author dispatch is handled in
@@ -907,6 +1132,14 @@ class CoAuthors_Plus {
 	 * @return bool
 	 */
 	protected function is_author_query( WP_Query $query ): bool {
+		// WP_Query drops author__in when author__not_in is set, so unless author_name
+		// adds a clause there is no author clause to rewrite, and the first post_author
+		// match would belong to a different part of the query. This runs ahead of the
+		// filter below so that no callback can opt such a query back in.
+		if ( ! empty( $query->get( 'author__not_in' ) ) && '' === $query->get( 'author_name' ) ) {
+			return false;
+		}
+
 		if ( $query->is_author() ) {
 			$is_author = true;
 		} else {
@@ -971,21 +1204,70 @@ class CoAuthors_Plus {
 	}
 
 	/**
+	 * Whether a query's post type participates in the co-author taxonomy.
+	 *
+	 * The SQL filters below rewrite author queries to read co-author terms
+	 * instead of `post_author`. That rewrite only makes sense for post types
+	 * the `author` taxonomy is registered against, so each filter checks this
+	 * before touching the clause it was handed.
+	 *
+	 * An empty post type is treated as participating, because WordPress has
+	 * not narrowed the query to anything the taxonomy could exclude.
+	 *
+	 * @param WP_Query $query The query being filtered.
+	 * @return bool Whether the query's post type supports co-authors.
+	 */
+	protected function query_targets_coauthor_taxonomy( WP_Query $query ): bool {
+		$post_type = $query->query_vars['post_type'];
+
+		if ( 'any' === $post_type ) {
+			$post_type = get_post_types( array( 'exclude_from_search' => false ) );
+		}
+
+		return empty( $post_type ) || is_object_in_taxonomy( $post_type, $this->coauthor_taxonomy );
+	}
+
+	/**
 	 * Modify the author query posts SQL to include posts co-authored
 	 */
 	public function posts_join_filter( $join, $query ) {
 		global $wpdb;
 
 		if ( $this->is_author_query( $query ) ) {
-			$post_type = $query->query_vars['post_type'];
-			if ( 'any' === $post_type ) {
-				$post_type = get_post_types( array( 'exclude_from_search' => false ) );
-			}
-
-			if ( ! empty( $post_type ) && ! is_object_in_taxonomy( $post_type, $this->coauthor_taxonomy ) ) {
+			if ( ! $this->query_targets_coauthor_taxonomy( $query ) ) {
 				return $join;
 			}
 
+			// Multi-author path (author__in / comma-separated author).
+			$author_ids      = $this->get_author_ids_from_query( $query );
+			$is_multi_author = ! empty( $author_ids ) && ( ! $query->is_author() || count( $author_ids ) > 1 );
+
+			if ( $is_multi_author ) {
+				$maybe_both = $this->force_guest_authors
+					? false
+					: apply_filters( 'coauthors_plus_should_query_post_author', true );
+
+				if ( $maybe_both ) {
+					// Need post_author fallback -- keep LEFT JOIN.
+					$rel_join = " LEFT JOIN {$wpdb->term_relationships} AS tr1 ON ({$wpdb->posts}.ID = tr1.object_id)";
+					$tax_join = " LEFT JOIN {$wpdb->term_taxonomy} ON ( tr1.term_taxonomy_id = {$wpdb->term_taxonomy}.term_taxonomy_id )";
+				} else {
+					// Only co-author terms -- INNER JOIN is sufficient.
+					$rel_join = " INNER JOIN {$wpdb->term_relationships} ON ({$wpdb->posts}.ID = {$wpdb->term_relationships}.object_id)";
+					$tax_join = " INNER JOIN {$wpdb->term_taxonomy} ON ( {$wpdb->term_relationships}.term_taxonomy_id = {$wpdb->term_taxonomy}.term_taxonomy_id )";
+				}
+
+				if ( false === strpos( $join, trim( $rel_join ) ) ) {
+					$join .= $rel_join;
+				}
+				if ( false === strpos( $join, trim( $tax_join ) ) ) {
+					$join .= $tax_join;
+				}
+
+				return $join;
+			}
+
+			// Single-author path: only add ONCE having_terms is populated.
 			if ( empty( $this->having_terms ) ) {
 				return $join;
 			}
@@ -1022,6 +1304,17 @@ class CoAuthors_Plus {
 		global $wpdb;
 
 		if ( $this->is_author_query( $query ) ) {
+			/*
+			 * Start from a clean slate. having_terms is instance state handed from
+			 * this filter to posts_join_filter() and posts_groupby_filter() within a
+			 * single query, but nothing reset it between queries: every early return
+			 * below left the previous query's terms in place, and the JOIN and
+			 * GROUP BY filters then applied them to a query whose WHERE clause had
+			 * been left alone. The result was a silent, arbitrary HAVING that dropped
+			 * exactly those posts carrying some other co-author's term. See #1371.
+			 */
+			$this->having_terms = '';
+
 			// Route to the multi-author path when author IDs are explicitly provided:
 			//
 			// • author__in (any count): WordPress does NOT set is_author for author__in,
@@ -1037,29 +1330,22 @@ class CoAuthors_Plus {
 			if ( ! empty( $author_ids ) && ( ! $query->is_author() || count( $author_ids ) > 1 ) ) {
 				return $this->posts_where_filter_multi_author( $where, $query );
 			}
-			$post_type = $query->query_vars['post_type'];
-			if ( 'any' === $post_type ) {
-				$post_type = get_post_types( array( 'exclude_from_search' => false ) );
-			}
-
-			if ( ! empty( $post_type ) && ! is_object_in_taxonomy( $post_type, $this->coauthor_taxonomy ) ) {
+			if ( ! $this->query_targets_coauthor_taxonomy( $query ) ) {
 				return $where;
 			}
 
 			$author_name_var = $query->get( 'author_name' );
 			if ( $author_name_var && is_string( $author_name_var ) ) {
-				$author_name = sanitize_title( $author_name_var );
+				$coauthor = $this->get_coauthor_by( 'user_nicename', sanitize_title( $author_name_var ) );
+				$terms    = $this->collect_coauthor_terms( $coauthor );
 			} else {
 				$author_data = get_userdata( $query->get( $this->coauthor_taxonomy ) );
 				if ( is_object( $author_data ) ) {
-					$author_name = $author_data->user_nicename;
+					$terms = $this->collect_user_terms( $author_data );
 				} else {
 					return $where;
 				}
 			}
-
-			$coauthor = $this->get_coauthor_by( 'user_nicename', $author_name );
-			$terms    = $this->collect_coauthor_terms( $coauthor );
 
 			// Whether to include the original 'post_author' value in the query.
 			// Don't include it if we're forcing guest authors, or it's obvious our query is for a guest author's posts
@@ -1103,8 +1389,14 @@ class CoAuthors_Plus {
 					is_author() &&
 					get_queried_object_id() !== get_current_user_id()
 				) {
-					$current_coauthor      = $this->get_coauthor_by( 'user_nicename', wp_get_current_user()->user_nicename );
-					$current_coauthor_term = $this->get_author_term( $current_coauthor );
+					$current_user     = wp_get_current_user();
+					$current_coauthor = $this->get_coauthor_by( 'user_nicename', $current_user->user_nicename );
+
+					// A guest author can match this nicename without being this user's profile.
+					$is_other_guest_author = isset( $current_coauthor->type )
+						&& 'guest-author' === $current_coauthor->type
+						&& ( $current_coauthor->linked_account ?? '' ) !== $current_user->user_login;
+					$current_coauthor_term = $is_other_guest_author ? false : $this->get_author_term( $current_coauthor );
 
 					if ( $current_coauthor_term instanceof \WP_Term ) {
 						$current_user_query  = $wpdb->term_taxonomy . '.taxonomy = \'' . $this->coauthor_taxonomy . '\' AND ' . $wpdb->term_taxonomy . '.term_id = \'' . $current_coauthor_term->term_id . '\'';
@@ -1153,6 +1445,26 @@ class CoAuthors_Plus {
 		}
 
 		return $terms;
+	}
+
+	/**
+	 * Collect the author terms for a user.
+	 *
+	 * Includes the terms their nicename finds, which can be a guest author's, as
+	 * well as those of the co-author they're credited as.
+	 *
+	 * @param WP_User $user The user.
+	 * @return WP_Term[] Array of taxonomy term objects.
+	 */
+	private function collect_user_terms( WP_User $user ): array {
+		$terms = array();
+		foreach ( array( $this->get_coauthor_by( 'user_nicename', $user->user_nicename ), $this->get_coauthor_for_user( $user ) ) as $coauthor ) {
+			foreach ( $this->collect_coauthor_terms( $coauthor ) as $term ) {
+				$terms[ $term->term_id ] = $term;
+			}
+		}
+
+		return array_values( $terms );
 	}
 
 	/**
@@ -1207,12 +1519,7 @@ class CoAuthors_Plus {
 	protected function posts_where_filter_multi_author( string $where, WP_Query $query ): string {
 		global $wpdb;
 
-		$post_type = $query->query_vars['post_type'];
-		if ( 'any' === $post_type ) {
-			$post_type = get_post_types( array( 'exclude_from_search' => false ) );
-		}
-
-		if ( ! empty( $post_type ) && ! is_object_in_taxonomy( $post_type, $this->coauthor_taxonomy ) ) {
+		if ( ! $this->query_targets_coauthor_taxonomy( $query ) ) {
 			return $where;
 		}
 
@@ -1228,20 +1535,27 @@ class CoAuthors_Plus {
 				continue;
 			}
 
-			$coauthor = $this->get_coauthor_by( 'user_nicename', $author_data->user_nicename );
-			if ( ! $coauthor ) {
-				continue;
-			}
-
-			$all_terms = array_merge( $all_terms, $this->collect_coauthor_terms( $coauthor ) );
+			$all_terms = array_merge( $all_terms, $this->collect_user_terms( $author_data ) );
 		}
 
 		if ( empty( $all_terms ) ) {
 			return $where;
 		}
 
-		$terms_implode = $this->build_terms_clauses( $all_terms );
-		$this->having_terms = rtrim( $this->having_terms, ' OR' );
+		// Build a single IN clause instead of a per-term OR-chain.
+		$term_ids = array_unique(
+			array_map(
+				function ( $t ) {
+					return $t->term_id;
+				},
+				$all_terms
+			)
+		);
+		$placeholders = implode( ', ', array_fill( 0, count( $term_ids ), '%d' ) );
+		$terms_implode = $wpdb->prepare(
+			"{$wpdb->term_taxonomy}.taxonomy = %s AND {$wpdb->term_taxonomy}.term_id IN ({$placeholders})",  // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			array_merge( array( $this->coauthor_taxonomy ), $term_ids )
+		);
 
 		$maybe_both = $this->force_guest_authors
 			? false
@@ -1268,15 +1582,19 @@ class CoAuthors_Plus {
 		global $wpdb;
 
 		if ( $this->is_author_query( $query ) ) {
-			$post_type = $query->query_vars['post_type'];
-			if ( 'any' === $post_type ) {
-				$post_type = get_post_types( array( 'exclude_from_search' => false ) );
-			}
-			if ( ! empty( $post_type ) && ! is_object_in_taxonomy( $post_type, $this->coauthor_taxonomy ) ) {
+			if ( ! $this->query_targets_coauthor_taxonomy( $query ) ) {
 				return $groupby;
 			}
 
-			if ( $this->having_terms ) {
+			// Multi-author path: GROUP BY to deduplicate rows from the JOIN.
+			$author_ids       = $this->get_author_ids_from_query( $query );
+			$is_multi_author  = ! empty( $author_ids ) && ( ! $query->is_author() || count( $author_ids ) > 1 );
+
+			if ( $is_multi_author ) {
+				if ( empty( $groupby ) ) {
+					$groupby = $wpdb->posts . '.ID';
+				}
+			} elseif ( $this->having_terms ) {
 				$having  = 'MAX( IF ( ' . $wpdb->term_taxonomy . '.taxonomy = \'' . $this->coauthor_taxonomy . '\', IF ( ' . $this->having_terms . ',2,1 ),0 ) ) <> 1 ';
 				$groupby = $wpdb->posts . '.ID HAVING ' . $having;
 			}
@@ -1288,6 +1606,7 @@ class CoAuthors_Plus {
 	 * Filters post data before saving to db to set post_author
 	 */
 	public function coauthors_set_post_author_field( $data, $postarr ) {
+		$this->saving_post_type = $data['post_type'];
 
 		// Bail on autosave
 		if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
@@ -1306,8 +1625,13 @@ class CoAuthors_Plus {
 		$processing_rest_save       = $this->processing_rest_save;
 		$this->processing_rest_save = false;
 
-		// Whether this save carries co-author data from the classic meta box form.
-		$has_coauthor_form_data = isset( $_REQUEST['coauthors-nonce'], $_POST['coauthors'][0] ) && is_array( $_POST['coauthors'] );
+		// Whether this save carries co-author data from the classic meta box form that
+		// this user may submit. Form fields that are refused must not stop the
+		// re-derivation below, or core's post_author from the request would stand.
+		$has_coauthor_form_data = isset( $_REQUEST['coauthors-nonce'], $_POST['coauthors'][0] )
+			&& is_array( $_POST['coauthors'] )
+			&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST['coauthors-nonce'] ) ), 'coauthors-edit' )
+			&& $this->current_user_can_set_authors( $data['post_type'] );
 
 		/*
 		 * Whether to re-derive post_author from the post's first co-author term.
@@ -1324,14 +1648,10 @@ class CoAuthors_Plus {
 			&& $this->has_author_terms( (int) $postarr['ID'] );
 
 		// This action happens when a post is saved while editing a post
-		if (
-			$has_coauthor_form_data
-			&& wp_verify_nonce( sanitize_text_field( wp_unslash( $_REQUEST['coauthors-nonce'] ) ), 'coauthors-edit' )
-			&& $this->current_user_can_set_authors()
-		) {
+		if ( $has_coauthor_form_data ) {
 
-			// rawurlencode() is for encoding co-author name with special characters to compare names when getting co-author.
-			$author = rawurlencode( sanitize_text_field( wp_unslash( $_POST['coauthors'][0] ) ) );
+			// The same as coauthors_update_post(), so both find the same co-author. It keeps the octets of a non-ASCII nicename.
+			$author = sanitize_title( wp_unslash( $_POST['coauthors'][0] ) );
 
 			if ( $author ) {
 				$author_data = $this->get_coauthor_by( 'user_nicename', $author );
@@ -1380,15 +1700,30 @@ class CoAuthors_Plus {
 	 *
 	 * @see https://github.com/Automattic/co-authors-plus/issues/1269
 	 *
+	 * A request that sends `coauthors` from a user who can't set authors is
+	 * rejected. Core's own term check skips an empty list and IDs that aren't
+	 * terms, which would otherwise let that user clear the byline.
+	 *
 	 * @param stdClass        $prepared_post Post object derived from the REST request.
 	 * @param WP_REST_Request $request       The REST request.
-	 * @return stdClass The (possibly modified) prepared post object.
+	 * @return stdClass|WP_Error The (possibly modified) prepared post object, or an error.
 	 */
 	public function set_post_author_for_rest_save( $prepared_post, $request ) {
-		// Flag the REST save so coauthors_set_post_author_field() does not later
-		// re-derive post_author from author terms that have not yet been reordered.
+		$post_type = is_object( $prepared_post ) && ! empty( $prepared_post->post_type ) ? $prepared_post->post_type : null;
+		if ( null !== $request->get_param( 'coauthors' ) && ! $this->current_user_can_set_authors( $post_type ) ) {
+			return new WP_Error(
+				'rest_cannot_assign_term',
+				__( 'Sorry, you are not allowed to change the authors of this post.', 'co-authors-plus' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		// Flag a REST save that sets co-authors, so coauthors_set_post_author_field()
+		// does not re-derive post_author from author terms that have not yet been
+		// reordered. Any other REST save is re-derived, so an `author` sent by a
+		// co-author who can edit the post doesn't make them its owner.
 		// Reset in sync_coauthors_on_rest_save() (rest_after_insert_{post_type}).
-		$this->processing_rest_save = true;
+		$this->processing_rest_save = null !== $request->get_param( 'coauthors' );
 
 		if ( ! is_object( $prepared_post ) || empty( $prepared_post->post_type ) ) {
 			return $prepared_post;
@@ -1398,7 +1733,7 @@ class CoAuthors_Plus {
 			return $prepared_post;
 		}
 
-		if ( ! $this->current_user_can_set_authors() ) {
+		if ( ! $this->current_user_can_set_authors( $prepared_post->post_type ) ) {
 			return $prepared_post;
 		}
 
@@ -1414,7 +1749,7 @@ class CoAuthors_Plus {
 				continue;
 			}
 
-			$coauthor = $this->get_coauthor_by( 'user_nicename', $term->slug );
+			$coauthor = $this->get_coauthor_by_term( $term );
 			if ( $coauthor ) {
 				$coauthor_objects[] = $coauthor;
 			}
@@ -1455,10 +1790,12 @@ class CoAuthors_Plus {
 	 * exposed via $coauthor->wp_user, or guest authors with no linked user
 	 * (in which case there is no WP_User ID and we return 0).
 	 *
+	 * @internal
+	 *
 	 * @param object $coauthor A coauthor object as returned by get_coauthor_by().
 	 * @return int A WP_User ID, or 0 if the coauthor has no underlying user.
 	 */
-	private function extract_wp_user_id( $coauthor ): int {
+	public function extract_wp_user_id( $coauthor ): int {
 		if ( $coauthor instanceof WP_User ) {
 			return (int) $coauthor->ID;
 		}
@@ -1495,7 +1832,7 @@ class CoAuthors_Plus {
 		}
 
 		foreach ( $terms as $term ) {
-			$coauthor = $this->get_coauthor_by( 'user_nicename', $term->slug );
+			$coauthor = $this->get_coauthor_by_term( $term );
 			if ( $coauthor ) {
 				$user_id = $this->extract_wp_user_id( $coauthor );
 				if ( $user_id ) {
@@ -1556,14 +1893,10 @@ class CoAuthors_Plus {
 				// Restore from post_author so we never persist a termless post.
 				$user = get_userdata( $post->post_author );
 				if ( $user ) {
-					$this->add_coauthors( $post->ID, array( $user->user_nicename ) );
+					$this->add_coauthors( $post->ID, array( $this->get_coauthor_for_user( $user ) ) );
 				}
 			} else {
-				$coauthor_nicenames = array();
-				foreach ( $terms as $term ) {
-					$coauthor_nicenames[] = $term->slug;
-				}
-				$this->add_coauthors( $post->ID, $coauthor_nicenames );
+				$this->add_coauthors( $post->ID, $terms );
 			}
 		} finally {
 			// Always reset the flags. rest_coauthors_processed in particular
@@ -1595,20 +1928,22 @@ class CoAuthors_Plus {
 			return;
 		}
 
-		if ( isset( $_POST['coauthors-nonce'], $_POST['coauthors'] ) && $this->current_user_can_set_authors() ) {
+		if ( isset( $_POST['coauthors-nonce'], $_POST['coauthors'] ) && $this->current_user_can_set_authors( $post->post_type ) ) {
 			// if current_user_can_set_authors and nonce valid
 			check_admin_referer( 'coauthors-edit', 'coauthors-nonce' );
 
-			$coauthors = (array) wp_unslash( $_POST['coauthors'] );
-			$coauthors = array_map( 'sanitize_title', $coauthors );
+			$coauthors = array_map( 'sanitize_title', (array) wp_unslash( $_POST['coauthors'] ) );
 			$this->add_coauthors( $post_id, $coauthors );
 		} else {
 			// If a co-author isn't currently set, we need to explicitly set one.
 			// This covers both classic and REST-created posts (e.g. auto-drafts).
-			if ( ! $this->has_author_terms( $post_id ) ) {
+			// Trashed posts are skipped: deleting a user without reassignment
+			// trashes their posts after their term is deleted, and this would
+			// recreate it. Restoring a post saves it again, which backfills then.
+			if ( 'trash' !== $post->post_status && ! $this->has_author_terms( $post_id ) ) {
 				$user = get_userdata( $post->post_author );
 				if ( $user ) {
-					$this->add_coauthors( $post_id, array( $user->user_nicename ) );
+					$this->add_coauthors( $post_id, array( $this->get_coauthor_for_user( $user ) ) );
 				}
 			}
 		}
@@ -1628,10 +1963,15 @@ class CoAuthors_Plus {
 	 * @param string
 	 */
 	public function add_coauthors( $post_id, $coauthors, $append = false, $query_type = 'user_nicename' ): bool {
-		global $current_user, $wpdb;
+		global $wpdb;
 
 		$post_id = (int) $post_id;
 		$insert  = false;
+
+		// A stale or deleted ID would get orphaned author terms.
+		if ( ! get_post( $post_id ) ) {
+			return false;
+		}
 
 		// Best way to persist order
 		if ( $append ) {
@@ -1643,26 +1983,56 @@ class CoAuthors_Plus {
 					esc_html__( 'This filter is deprecated when saving via the REST API and will be removed in a future version. Use the set_object_terms action for the author taxonomy instead.', 'co-authors-plus' )
 				);
 			}
-			$field              = apply_filters( 'coauthors_post_list_pluck_field', 'user_login' );
-			$existing_coauthors = wp_list_pluck( get_coauthors( $post_id ), $field );
+			$field = apply_filters( 'coauthors_post_list_pluck_field', 'user_login' );
+
+			if ( 'user_login' !== $field ) {
+				// A site that chose a field has its existing co-authors looked up again.
+				$existing_coauthors = wp_list_pluck( get_coauthors( $post_id ), $field );
+			} else {
+				$existing_coauthors = $this->get_coauthor_terms_for_post( $post_id );
+
+				if ( ! $existing_coauthors ) {
+					// With no terms, the byline is the post_author user, or their linked guest author.
+					foreach ( get_coauthors( $post_id ) as $coauthor ) {
+						$linked               = $coauthor instanceof WP_User ? $this->get_coauthor_by( 'linked_account', $coauthor->user_login ) : false;
+						$existing_coauthors[] = $linked ? $linked : $coauthor;
+					}
+				}
+			}
 		} else {
 			$existing_coauthors = array();
-		}
+		}//end if
 
 		// A co-author is always required
 		// If no co-author is provided AND no co-authors are currently set, assign to current user - retain old ones otherwise.
 		if ( empty( $coauthors ) ) {
 			if ( empty( $existing_coauthors ) ) {
-				$coauthors = array( $current_user->user_login );
+				$user      = wp_get_current_user();
+				$coauthors = array( $user->exists() ? $this->get_coauthor_for_user( $user ) : '' );
 			} else {
 				$coauthors = $existing_coauthors;
 			}
 		}
 
 		// Set the co-authors
-		$coauthors        = array_unique( array_merge( $existing_coauthors, $coauthors ) );
+		$coauthors        = array_merge( $existing_coauthors, $coauthors );
+		$has_objects      = (bool) array_filter( $coauthors, 'is_object' );
+		$coauthors        = $has_objects ? $coauthors : array_unique( $coauthors );
 		$coauthor_objects = array();
+		$kept_slugs       = array();
 		foreach ( $coauthors as &$author_name ) {
+			// Internal callers can pass an author term to keep, or a resolved co-author. Neither is looked up again.
+			$kept_term = null;
+			$author    = null;
+			if ( $author_name instanceof WP_Term ) {
+				$kept_term   = $author_name;
+				$author      = $this->get_coauthor_by_term( $kept_term );
+				$author_name = $kept_term->slug;
+			} elseif ( is_object( $author_name ) ) {
+				$author      = $author_name;
+				$author_name = $author->user_nicename;
+			}
+
 			if ( $this->is_rest_save && has_filter( 'coauthors_post_get_coauthor_by_field' ) ) {
 				_deprecated_hook(
 					'coauthors_post_get_coauthor_by_field',
@@ -1673,48 +2043,82 @@ class CoAuthors_Plus {
 			}
 			$field = apply_filters( 'coauthors_post_get_coauthor_by_field', $query_type, $author_name );
 
-			$author             = $this->get_coauthor_by( $field, $author_name );
+			if ( null === $author ) {
+				$author = $this->get_coauthor_by( $field, $author_name );
+			}
+
 			$coauthor_objects[] = $author;
 			$term               = $this->update_author_term( $author );
-			if ( is_object( $term ) ) {
+
+			// A WP_Error is an object too, and its ->slug would blank the author.
+			if ( ! $kept_term && is_object( $term ) && ! is_wp_error( $term ) ) {
 				$author_name = $term->slug;
+			} elseif ( ! $kept_term && $author && ! $term ) {
+				// Their nicename could match another co-author's term.
+				$author_name = '';
 			}
+
+			// A co-author whose term is being kept isn't given a second one. A nicename doesn't identify
+			// them, as a user and a guest author can share one without being linked.
+			if ( is_object( $author ) ) {
+				$identity = $author instanceof WP_User ? 'user-' . $author->ID : 'guest-' . $author->ID;
+
+				if ( $kept_term ) {
+					// A linked guest author's term is also their user's. Other guest authors linked to that user keep their own.
+					$kept_slugs[ $identity ] = $kept_term->slug;
+					$kept_slugs[ 'user-' . $this->extract_wp_user_id( $author ) ] = $kept_term->slug;
+				} elseif ( isset( $kept_slugs[ $identity ] ) ) {
+					$author_name = $kept_slugs[ $identity ];
+				}
+			}
+		}//end foreach
+
+		// Break the reference, so later writes cannot alias the last element.
+		unset( $author_name );
+
+		// Objects can only be compared once they're slugs. A repeat keeps its first position.
+		if ( $has_objects ) {
+			$coauthors = array_unique( $coauthors );
 		}
+
+		/*
+		 * The author taxonomy is registered with 'sort' => true (see
+		 * action_init_late()), and this is a non-append call, so
+		 * wp_set_object_terms() writes wp_term_relationships.term_order in the
+		 * order the slugs are passed here. That is what makes the byline order
+		 * round-trip: the read path orders by term_order ASC.
+		 */
 		wp_set_post_terms( $post_id, $coauthors, $this->coauthor_taxonomy );
 
-		// If the original post_author is no longer assigned,
-		// update to the first WP_User $coauthor
-		$post_author_user = get_user_by( 'id', get_post( $post_id )->post_author );
-		if ( empty( $post_author_user )
-			|| ! in_array( $post_author_user->user_login, $coauthors ) ) {
-			foreach ( $coauthor_objects as $coauthor_object ) {
-				if ( $coauthor_object instanceof WP_User ) {
-					$new_author = $coauthor_object;
-					break;
-				} elseif ( isset( $coauthor_object->wp_user ) && $coauthor_object->wp_user instanceof WP_User ) {
-					$new_author = $coauthor_object->wp_user;
-					break;
-				}
+		// post_author is the first co-author with a WordPress account, the same
+		// rule the editors follow, so reordering the byline moves it.
+		foreach ( $coauthor_objects as $coauthor_object ) {
+			if ( $coauthor_object instanceof WP_User ) {
+				$new_author = $coauthor_object;
+				break;
+			} elseif ( isset( $coauthor_object->wp_user ) && $coauthor_object->wp_user instanceof WP_User ) {
+				$new_author = $coauthor_object->wp_user;
+				break;
 			}
+		}
 
-			/*
-			 * If setting a fresh group of authors for a post, (i.e. $append === false),
-			 * then perhaps one of those authors should be a WP_USER. However,
-			 * if $append === true, and we are perhaps unable to find a
-			 * WP_USER (perhaps none was given), we don't really
-			 * care whether post_author should be updated.
-			 * */
-			if ( false === $append && empty( $new_author ) ) {
-				return false;
-			}
+		/*
+		 * If setting a fresh group of authors for a post, (i.e. $append === false),
+		 * then perhaps one of those authors should be a WP_USER. However,
+		 * if $append === true, and we are perhaps unable to find a
+		 * WP_USER (perhaps none was given), we don't really
+		 * care whether post_author should be updated.
+		 * */
+		if ( false === $append && empty( $new_author ) ) {
+			return false;
+		}
 
-			if ( ! empty( $new_author ) ) {
-				$update = $wpdb->update( $wpdb->posts, array( 'post_author' => $new_author->ID ), array( 'ID' => $post_id ) );
-				clean_post_cache( $post_id );
+		if ( ! empty( $new_author ) ) {
+			$update = $wpdb->update( $wpdb->posts, array( 'post_author' => $new_author->ID ), array( 'ID' => $post_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Runs inside save_post, where wp_update_post() would recurse.
+			clean_post_cache( $post_id );
 
-				if ( is_bool( $update ) ) {
-					return $update;
-				}
+			if ( is_bool( $update ) ) {
+				return $update;
 			}
 		}
 		return true;
@@ -1726,12 +2130,14 @@ class CoAuthors_Plus {
 	 * - Co-Author term is removed from all associated posts
 	 * - Option to specify alternate co-author in place for each post
 	 *
-	 * @param delete_id
+	 * @param int      $delete_id ID of the user being deleted.
+	 * @param int|null $reassign  ID of the user to reassign posts to, as passed to the
+	 *                            delete_user hook. Null when the content is deleted.
 	 */
-	public function delete_user_action( $delete_id ): void {
+	public function delete_user_action( $delete_id, $reassign = null ): void {
 		global $wpdb;
 
-		$reassign_id = isset( $_POST['reassign_user'] ) ? absint( $_POST['reassign_user'] ) : false; // phpcs:ignore
+		$reassign_id = absint( $reassign );
 
 		// If reassign posts, do that -- use coauthors_update_post
 		if ( $reassign_id ) {
@@ -1742,8 +2148,9 @@ class CoAuthors_Plus {
 				$post_ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM $wpdb->posts WHERE post_author = %d", $delete_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching -- Bulk reassignment during user deletion, result changes on each call.
 
 				if ( $post_ids ) {
+					$reassign_coauthor = $this->get_coauthor_for_user( $reassign_user );
 					foreach ( $post_ids as $post_id ) {
-						$this->add_coauthors( $post_id, array( $reassign_user->user_nicename ), true );
+						$this->add_coauthors( $post_id, array( $reassign_coauthor ), true );
 					}
 				}
 			}
@@ -1772,6 +2179,126 @@ class CoAuthors_Plus {
 	}
 
 	/**
+	 * Get the co-author a user is credited as: their linked guest author, or else the user.
+	 *
+	 * A nicename is only unique among users, so looking it up can find a guest
+	 * author who isn't this user.
+	 *
+	 * @param WP_User $user The user.
+	 * @return object The co-author.
+	 */
+	private function get_coauthor_for_user( WP_User $user ) {
+		$coauthor = $this->get_coauthor_by( 'user_nicename', $user->user_nicename );
+		if ( $coauthor && $this->extract_wp_user_id( $coauthor ) === $user->ID ) {
+			return $coauthor;
+		}
+
+		$guest_author = $this->get_coauthor_by( 'linked_account', $user->user_login );
+
+		if ( $guest_author ) {
+			return $guest_author;
+		}
+
+		$user->type = 'wpuser';
+
+		return $user;
+	}
+
+	/**
+	 * Whether a nicename belongs to a guest author who isn't linked to a user.
+	 *
+	 * @param string  $nicename The nicename.
+	 * @param WP_User $user     The user.
+	 * @return bool
+	 */
+	private function is_other_guest_authors_nicename( string $nicename, WP_User $user ): bool {
+		if ( ! $this->is_guest_authors_enabled() ) {
+			return false;
+		}
+
+		$guest_authors = array();
+
+		if ( Prefix::slug_has_prefix( $nicename ) ) {
+			// The guest author can have either post_name. Their cached lookups share a key, so find the posts instead.
+			foreach ( array( Prefix::prefix_slug( $nicename ), $nicename ) as $post_name ) {
+				$post = get_page_by_path( $post_name, OBJECT, $this->guest_authors->post_type );
+				if ( $post ) {
+					$guest_authors[] = $this->guest_authors->get_guest_author_by( 'ID', $post->ID );
+				}
+			}
+		} else {
+			$guest_authors[] = $this->guest_authors->get_guest_author_by( 'user_nicename', $nicename );
+		}
+
+		foreach ( $guest_authors as $guest_author ) {
+			if (
+				is_object( $guest_author )
+				&& $guest_author->user_nicename === $nicename
+				&& ( $guest_author->linked_account ?? '' ) !== $user->user_login
+			) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Action taken when a user is removed from a site on multisite.
+	 *
+	 * When the user's posts are reassigned, the user's bylines on that site are
+	 * moved and cleaned up as they are when a user is deleted. Without a
+	 * reassignment, WordPress leaves the posts attributed to the user, so their
+	 * bylines are left alone too.
+	 *
+	 * Core has already switched to the site the user is being removed from.
+	 *
+	 * @since 4.2.1
+	 *
+	 * @param int $user_id  ID of the user being removed.
+	 * @param int $blog_id  ID of the site the user is being removed from.
+	 * @param int $reassign ID of the user to reassign posts to, or 0.
+	 */
+	public function remove_user_from_blog_action( $user_id, $blog_id, $reassign = 0 ): void {
+		$user_id = (int) $user_id;
+		if ( $reassign || isset( $this->network_deleted_user_ids[ $user_id ] ) ) {
+			$this->delete_user_action( $user_id, $reassign );
+			return;
+		}
+
+		// Kept in case the user is deleted from the network next, as the Network Admin screen does.
+		$this->sites_removed_from_without_reassign[ $user_id ][] = (int) $blog_id;
+	}
+
+	/**
+	 * Note a user being deleted from the network.
+	 *
+	 * On multisite, wpmu_delete_user() removes the user from each site without a
+	 * reassignment and never fires `delete_user`, so remove_user_from_blog_action()
+	 * needs to know the removal is a deletion.
+	 *
+	 * The Network Admin screen removes the user from each site first, before
+	 * calling wpmu_delete_user(). Sites they were removed from without a
+	 * reassignment in this request are cleaned up here.
+	 *
+	 * @since 4.2.3
+	 *
+	 * @param int $user_id ID of the user being deleted.
+	 */
+	public function action_wpmu_delete_user( $user_id ): void {
+		$user_id = (int) $user_id;
+
+		$this->network_deleted_user_ids[ $user_id ] = true;
+
+		foreach ( $this->sites_removed_from_without_reassign[ $user_id ] ?? array() as $blog_id ) {
+			switch_to_blog( $blog_id );
+			$this->delete_user_action( $user_id );
+			restore_current_blog();
+		}
+		unset( $this->sites_removed_from_without_reassign[ $user_id ] );
+	}
+
+	/**
 	 * Restrict WordPress from blowing away co-author order when bulk editing terms
 	 *
 	 * @since 2.6
@@ -1779,7 +2306,7 @@ class CoAuthors_Plus {
 	 * @props kingkool68, http://wordpress.org/support/topic/plugin-co-authors-plus-making-authors-sortable
 	 */
 	public function filter_wp_get_object_terms( $terms, $object_ids, $taxonomies, $args ) {
-		if ( ! isset( $_REQUEST['bulk_edit'] ) || $this->coauthor_taxonomy !== $taxonomies ) {
+		if ( ! isset( $_REQUEST['bulk_edit'] ) || $this->coauthor_taxonomy !== $taxonomies ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only detects a bulk edit; core verifies its nonce.
 			return $terms;
 		}
 
@@ -1821,6 +2348,7 @@ class CoAuthors_Plus {
 	 *
 	 * @since 2.6.4
 	 * @since 3.6.3 Added support for custom post types via $post_type parameter.
+	 * @since 4.2.1 Counts a linked user and guest author's posts once each.
 	 *
 	 * @param int          $count       Post count.
 	 * @param int          $user_id     WP user ID.
@@ -1835,16 +2363,10 @@ class CoAuthors_Plus {
 			return $count;
 		}
 
-		$coauthor = $this->get_coauthor_by( 'user_nicename', $user->user_nicename );
+		// A linked user and guest author are one person, who may have one term or two.
+		$terms = $this->collect_user_terms( $user );
 
-		// Return $count if no co-author exists.
-		if ( ! is_object( $coauthor ) ) {
-			return $count;
-		}
-
-		$term = $this->get_author_term( $coauthor );
-
-		if ( ! is_object( $term ) ) {
+		if ( ! $terms ) {
 			return $count;
 		}
 
@@ -1857,35 +2379,31 @@ class CoAuthors_Plus {
 		}
 
 		// Query actual post count for the specified post types.
-		$coauthor_count = $this->get_post_count_for_author_term( $term, $post_type, $public_only );
-
-		// If account is linked, add the original count (which covers post_author field).
-		if ( ! empty( $coauthor->linked_account ) && strlen( $coauthor->linked_account ) > 2 ) {
-			return $count + $coauthor_count;
-		}
-
-		return $coauthor_count;
+		return $this->get_post_count_for_author_term( $terms, $post_type, $public_only, $user_id );
 	}
 
 	/**
-	 * Get the post count for an author term with specific post types.
+	 * Get the post count for one or more author terms with specific post types.
+	 *
+	 * A post on more than one of the terms counts once.
 	 *
 	 * @since 3.6.3
 	 *
-	 * @param WP_Term      $term        Author term object.
-	 * @param string|array $post_type   Post type(s) to count.
-	 * @param bool         $public_only Whether to only count public posts.
+	 * @param WP_Term|WP_Term[] $term        Author term object or objects.
+	 * @param string|array      $post_type   Post type(s) to count.
+	 * @param bool              $public_only Whether to only count public posts.
+	 * @param int               $user_id     User whose posts are counted, if any.
 	 * @return int Post count.
 	 */
-	private function get_post_count_for_author_term( $term, $post_type = 'post', $public_only = false ): int {
+	private function get_post_count_for_author_term( $term, $post_type = 'post', $public_only = false, $user_id = 0 ): int {
 		$post_types = (array) $post_type;
 
 		$args = array(
-			'tax_query'              => array(
+			'tax_query'              => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- Co-authors are stored as taxonomy terms.
 				array(
 					'taxonomy' => $this->coauthor_taxonomy,
 					'field'    => 'term_id',
-					'terms'    => $term->term_id,
+					'terms'    => wp_list_pluck( is_array( $term ) ? $term : array( $term ), 'term_id' ),
 				),
 			),
 			'post_type'              => $post_types,
@@ -1895,21 +2413,52 @@ class CoAuthors_Plus {
 			'update_post_term_cache' => false,
 		);
 
-		if ( $public_only ) {
-			$args['post_status'] = 'publish';
-		} else {
-			$args['post_status'] = array( 'publish', 'private' );
+		// Like core, count private posts only for the user themselves or a viewer who can
+		// read them: core's REST users route lets anyone read a user with a non-zero count.
+		$private_types = array();
+		if ( ! $public_only ) {
+			$private_types = ( $user_id && get_current_user_id() === (int) $user_id )
+				? $post_types
+				: array_values(
+					array_filter(
+						$post_types,
+						function ( $type ) {
+							$post_type_object = get_post_type_object( $type );
+							return $post_type_object && current_user_can( $post_type_object->cap->read_private_posts );
+						}
+					)
+				);
 		}
 
-		$query = new \WP_Query( $args );
+		if ( $private_types === $post_types ) {
+			$args['post_status'] = array( 'publish', 'private' );
 
-		return $query->found_posts;
+			return ( new \WP_Query( $args ) )->found_posts;
+		}
+
+		$args['post_status'] = 'publish';
+		$count               = ( new \WP_Query( $args ) )->found_posts;
+
+		if ( $private_types ) {
+			$args['post_type']   = $private_types;
+			$args['post_status'] = 'private';
+			$count              += ( new \WP_Query( $args ) )->found_posts;
+		}
+
+		return $count;
 	}
 
 	/**
-	 * Checks to see if the current user can set co-authors or not
+	 * Checks to see if the current user can set co-authors or not.
+	 *
+	 * The user needs the post type's edit_others_posts cap, such as
+	 * edit_others_pages for pages. Without a known post type, edit_others_posts
+	 * is checked.
+	 *
+	 * @param string|null $post_type Optional. Post type the co-authors are set on.
+	 * @return bool
 	 */
-	public function current_user_can_set_authors() {
+	public function current_user_can_set_authors( $post_type = null ) {
 		$current_user = wp_get_current_user();
 		if ( ! $current_user ) {
 			return false;
@@ -1919,10 +2468,52 @@ class CoAuthors_Plus {
 			return true;
 		}
 
-		// Instead of using current_user_can(), we need to manually check the allcaps because of filter_user_has_cap
-		$can_set_authors = isset( $current_user->allcaps['edit_others_posts'] ) && $current_user->allcaps['edit_others_posts'];
+		$post_type_object = $post_type ? get_post_type_object( $post_type ) : null;
+		$cap              = $post_type_object ? $post_type_object->cap->edit_others_posts : 'edit_others_posts';
 
-		return apply_filters( 'coauthors_plus_edit_authors', $can_set_authors );
+		// Check the user's own caps, not current_user_can(), so cap filters can't change
+		// who sets authors. For one, filter_map_meta_cap() grants a co-author this cap
+		// while they save a post, which must not let them change the authors.
+		$can_set_authors = isset( $current_user->allcaps[ $cap ] ) && $current_user->allcaps[ $cap ];
+
+		/**
+		 * Filters whether the current user can set co-authors.
+		 *
+		 * @param bool        $can_set_authors Whether the current user can set co-authors.
+		 * @param string|null $post_type       Post type the co-authors are set on, or null when not known.
+		 */
+		return apply_filters( 'coauthors_plus_edit_authors', $can_set_authors, $post_type );
+	}
+
+	/**
+	 * Map the author taxonomy's assign_terms cap to whether the user can set authors.
+	 *
+	 * @param string[] $caps    Primitive caps the user needs.
+	 * @param string   $cap     Cap being checked.
+	 * @param int      $user_id User being checked.
+	 * @return string[] Primitive caps the user needs.
+	 */
+	public function filter_assign_author_terms_cap( $caps, $cap, $user_id ) {
+		if ( 'coauthors_assign_author_terms' !== $cap ) {
+			return $caps;
+		}
+
+		$post_type_object = $this->saving_post_type ? get_post_type_object( $this->saving_post_type ) : null;
+
+		// current_user_can_set_authors() only answers for the current user, so check
+		// anyone else against its unfiltered default.
+		if ( get_current_user_id() !== (int) $user_id ) {
+			return array( $post_type_object ? $post_type_object->cap->edit_others_posts : 'edit_others_posts' );
+		}
+
+		return $this->current_user_can_set_authors( $post_type_object ? $post_type_object->name : null ) ? array( 'exist' ) : array( 'do_not_allow' );
+	}
+
+	/**
+	 * Forget the post type of the post being written, once wp_insert_post() has set its terms.
+	 */
+	public function clear_saving_post_type(): void {
+		$this->saving_post_type = null;
 	}
 
 	/**
@@ -1995,8 +2586,60 @@ class CoAuthors_Plus {
 		} else {
 			$wp_query->queried_object = $wp_query->queried_object_id = null;
 			$wp_query->is_author      = $wp_query->is_archive = false;
-			$wp_query->is_404         = false;
+
+			// Core queries an unknown author_name as post_author = 0, which matches
+			// posts bylined only by guest authors. Without this, every slug renders
+			// those posts as a paginated archive and feed. With no posts, core sends
+			// the 404 itself. Leave wp-admin, where author_name filters the posts list.
+			if ( ! is_admin() ) {
+				add_filter( 'posts_pre_query', array( $this, 'empty_unknown_author_query' ), 10, 2 );
+			}
 		}
+	}
+
+	/**
+	 * Keep the archive's author current while the main query sets up its posts.
+	 *
+	 * Other loops on the page, such as a Latest Posts block in a sidebar, need
+	 * $authordata to stay on each post's own author. setup_postdata() passes the
+	 * main query whichever post it's given, so also check the post belongs to it.
+	 * That still matches a post on the archive that another loop sets up with
+	 * setup_postdata(), which restoring the global post after a loop relies on.
+	 *
+	 * A clone of the main query, as an inheriting Query Loop block makes when
+	 * it renders inside the loop, isn't the main query, so it's left alone.
+	 *
+	 * @param WP_Post       $post  The post being set up.
+	 * @param WP_Query|null $query The query setting up the post.
+	 */
+	public function fix_author_page_for_main_query_post( $post, $query = null ): void {
+		if ( ! $query instanceof WP_Query || ! $query->is_main_query() || ! isset( $post->ID ) ) {
+			return;
+		}
+
+		if ( in_array( $post->ID, wp_list_pluck( (array) $query->posts, 'ID' ), true ) ) {
+			$this->fix_author_page( '' );
+		}
+	}
+
+	/**
+	 * Return no posts for an author archive whose slug matches no user or guest author.
+	 *
+	 * Hooked to `posts_pre_query` by fix_author_page(), and removed once it has run
+	 * for the main query.
+	 *
+	 * @param WP_Post[]|int[]|null $posts Posts to return instead of querying, or null to query.
+	 * @param WP_Query             $query The query.
+	 * @return WP_Post[]|int[]|null
+	 */
+	public function empty_unknown_author_query( $posts, $query ): ?array {
+		if ( ! $query->is_main_query() ) {
+			return $posts;
+		}
+
+		remove_filter( 'posts_pre_query', array( $this, 'empty_unknown_author_query' ), 10 );
+
+		return array();
 	}
 
 	/**
@@ -2030,19 +2673,20 @@ class CoAuthors_Plus {
 	 */
 	public function ajax_suggest(): void {
 
-		if ( ! isset( $_REQUEST['_wpnonce'] ) || ! wp_verify_nonce( $_REQUEST['_wpnonce'], 'coauthors-search' ) ) {
+		if ( ! isset( $_REQUEST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_REQUEST['_wpnonce'] ) ), 'coauthors-search' ) ) {
 			wp_send_json( array() );
 		}
 
 		// jQuery UI autocomplete uses 'term' parameter.
-		$search = isset( $_REQUEST['term'] ) ? sanitize_text_field( strtolower( wp_unslash( $_REQUEST['term'] ) ) ) : '';
+		$search = isset( $_REQUEST['term'] ) ? strtolower( sanitize_text_field( wp_unslash( $_REQUEST['term'] ) ) ) : '';
 		if ( empty( $search ) ) {
 			wp_send_json( array() );
 		}
 
 		$ignore = array();
 		if ( ! empty( $_REQUEST['existing_authors'] ) ) {
-			$ignore = array_map( 'sanitize_text_field', explode( ',', wp_unslash( $_REQUEST['existing_authors'] ) ) );
+			// Not sanitize_text_field(), which strips the octets of a non-ASCII nicename.
+			$ignore = array_map( 'wp_strip_all_tags', explode( ',', wp_unslash( $_REQUEST['existing_authors'] ) ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each item is sanitized by array_map().
 		}
 
 		$authors = $this->search_authors( $search, $ignore );
@@ -2054,15 +2698,35 @@ class CoAuthors_Plus {
 				$user_type = 'wp-user';
 			}
 
-			$results[] = array(
+			$result = array(
 				'id'       => $author->ID,
 				'login'    => $author->user_login,
 				'label'    => $author->display_name,
 				'value'    => $author->display_name,
 				'email'    => $author->user_email,
-				'nicename' => rawurldecode( $author->user_nicename ),
+				'nicename' => $author->user_nicename,
 				'avatar'   => get_avatar_url( $author->ID, array( 'user_type' => $user_type ) ),
 			);
+
+			/**
+			 * Filters one author result in the classic editor search-as-you-type list.
+			 *
+			 * Use it to change what the list shows, for example the `label`, or to
+			 * remove values like the email address. The `nicename` key can't be
+			 * changed, because it is the value saved with the post.
+			 *
+			 * @since 4.2.0
+			 *
+			 * @param array  $result Author result sent to the browser.
+			 * @param object $author The author, a WP_User or guest author object.
+			 */
+			$filtered = apply_filters( 'coauthors_ajax_suggest_author_data', $result, $author );
+
+			if ( is_array( $filtered ) ) {
+				$result = array_merge( $filtered, array( 'nicename' => $result['nicename'] ) );
+			}
+
+			$results[] = $result;
 		}
 
 		wp_send_json( $results );
@@ -2126,13 +2790,7 @@ class CoAuthors_Plus {
 		// Get the guest author objects
 		$found_users = array();
 		foreach ( $found_terms as $found_term ) {
-			$found_user = $this->get_coauthor_by( 'user_nicename', $found_term->slug );
-			if ( ! $found_user && 0 === strpos( $found_term->slug, 'cap-cap-' ) ) {
-				// Account for guest author terms that start with 'cap-'.
-				// e.g. "Cap Ri" -> "cap-cap-ri".
-				$cap_slug   = substr( $found_term->slug, 4, strlen( $found_term->slug ) );
-				$found_user = $this->get_coauthor_by( 'user_nicename', $cap_slug );
-			}
+			$found_user = $this->get_coauthor_by_term( $found_term );
 			if ( ! empty( $found_user ) ) {
 				$found_users[ $found_user->user_login ] = $found_user;
 			}
@@ -2168,11 +2826,14 @@ class CoAuthors_Plus {
 	public function enqueue_scripts( $hook_suffix ): void {
 		global $pagenow, $post;
 
-		if ( ! $this->is_valid_page() || ! $this->is_post_type_enabled() || ! $this->current_user_can_set_authors() ) {
+		$post_type = $this->get_current_post_type();
+		if ( ! $this->is_valid_page() || ! $this->is_post_type_enabled( $post_type ) || ! $this->current_user_can_set_authors( $post_type ) ) {
 			return;
 		}
 
-		wp_enqueue_script( 'jquery' );
+		// jquery-ui-sortable depends on jquery, and is enqueued without a group,
+		// so jQuery is still resolved into the head. Enqueuing it here as well
+		// added nothing.
 		wp_enqueue_script( 'jquery-ui-sortable' );
 		wp_enqueue_style( 'co-authors-plus-css', plugins_url( 'css/co-authors-plus.css', COAUTHORS_PLUS_FILE ), false, COAUTHORS_PLUS_VERSION );
 		wp_enqueue_script( 'co-authors-plus-js', plugins_url( 'js/co-authors-plus.js', COAUTHORS_PLUS_FILE ), array( 'jquery', 'jquery-ui-autocomplete' ), COAUTHORS_PLUS_VERSION, true );
@@ -2219,7 +2880,7 @@ class CoAuthors_Plus {
 		if ( 'post' !== get_post_type() ) {
 			$mine_args['post_type'] = get_current_screen()->post_type;
 		}
-		if ( ! empty( $_REQUEST['author_name'] ) && wp_get_current_user()->user_nicename == $_REQUEST['author_name'] ) {
+		if ( ! empty( $_REQUEST['author_name'] ) && wp_get_current_user()->user_nicename == $_REQUEST['author_name'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only highlights the current view.
 			$class = ' class="current"';
 		} else {
 			$class = '';
@@ -2262,7 +2923,8 @@ class CoAuthors_Plus {
 	 */
 	public function js_vars(): void {
 
-		if ( ! $this->is_valid_page() || ! $this->is_post_type_enabled() || ! $this->current_user_can_set_authors() ) {
+		$post_type = $this->get_current_post_type();
+		if ( ! $this->is_valid_page() || ! $this->is_post_type_enabled( $post_type ) || ! $this->current_user_can_set_authors( $post_type ) ) {
 			return;
 		}
 		?>
@@ -2303,9 +2965,13 @@ class CoAuthors_Plus {
 	 * Will only run once per request, and then cache the result.
 	 * The result is cached in $this->to_be_filtered_caps since CoAuthors_Plus is only instantiated once and stored as a global.
 	 *
+	 * @deprecated 4.2.0 No longer used, co-author caps are handled by filter_map_meta_cap().
+	 *
 	 * @return array caps that CAP should filter
 	 */
 	public function get_to_be_filtered_caps(): array {
+		_deprecated_function( __METHOD__, '4.2.0', 'CoAuthors_Plus::filter_map_meta_cap()' );
+
 		if ( ! empty( $this->supported_post_types() ) && empty( $this->to_be_filtered_caps ) ) {
 			$this->to_be_filtered_caps[] = 'edit_post'; // Need to filter this too, unfortunately: http://core.trac.wordpress.org/ticket/22415
 			$this->to_be_filtered_caps[] = 'read_post';
@@ -2326,50 +2992,151 @@ class CoAuthors_Plus {
 	}
 
 	/**
-	 * Allows guest authors to edit the post they're co-authors of
+	 * Allows co-authors to edit and delete the posts they're co-authors of.
+	 *
+	 * When the user is not the post author, WordPress asks for edit_others_posts
+	 * or delete_others_posts. A co-author should be treated like the post author,
+	 * so we ask for edit_posts or delete_posts instead. The status caps (such as
+	 * edit_published_posts or delete_private_posts) are kept, so the user's own
+	 * role still decides what they can do.
+	 *
+	 * This also covers read_post on drafts and pending posts, since core maps it to
+	 * edit_post. Private posts still need read_private_posts, same as before.
+	 *
+	 * @since 4.2.0
+	 *
+	 * @param string[] $caps    Primitive caps required by the user.
+	 * @param string   $cap     Capability being checked.
+	 * @param int      $user_id User ID.
+	 * @param array    $args    Extra arguments, the first one is the post ID.
+	 * @return string[] Primitive caps required by the user.
 	 */
-	public function filter_user_has_cap( $allcaps, $caps, $args ) {
-
-		$cap     = $args[0];
-		$user_id = $args[1] ?? 0;
-		$post_id = $args[2] ?? 0;
-
-		if ( ! in_array( $cap, $this->get_to_be_filtered_caps(), true ) ) {
-			return $allcaps;
+	public function filter_map_meta_cap( $caps, $cap, $user_id, $args ) {
+		if ( empty( $args ) && $user_id && is_admin() ) {
+			return $this->maybe_allow_coauthor_save( $caps, $cap, (int) $user_id );
 		}
 
-		$obj = get_post_type_object( get_post_type( $post_id ) );
-		if ( ! $obj || 'revision' === $obj->name ) {
-			return $allcaps;
-		}
-
-		// Even though we bail if cap is not among the to_be_filtered ones, there is a time in early request processing in which that list is not yet available, so the following block is needed
-		$caps_to_modify = array(
-			$obj->cap->edit_post,
-			'edit_post', // Need to filter this too, unfortunately: http://core.trac.wordpress.org/ticket/22415
-			$obj->cap->edit_others_posts, // This as well: http://core.trac.wordpress.org/ticket/22417
-			'read_post',
-			$obj->cap->read_post,
+		$actions = array(
+			'edit_post'   => 'edit',
+			'edit_page'   => 'edit',
+			'delete_post' => 'delete',
+			'delete_page' => 'delete',
 		);
-		if ( ! in_array( $cap, $caps_to_modify ) ) {
-			return $allcaps;
+		if ( ! isset( $actions[ $cap ] ) || empty( $args[0] ) || ! $user_id ) {
+			return $caps;
 		}
 
-		// We won't be doing any modification if they aren't already a co-author on the post
-		if ( ! is_user_logged_in() || ! is_coauthor_for_post( $user_id, $post_id ) ) {
-			return $allcaps;
+		$post = get_post( $args[0] );
+		if ( ! $post || 'revision' === $post->post_type || (int) $post->post_author === (int) $user_id ) {
+			return $caps;
 		}
 
-		$current_user = wp_get_current_user();
-		if ( 'publish' === get_post_status( $post_id ) &&
-		     ( isset( $obj->cap->edit_published_posts ) && ! empty( $current_user->allcaps[ $obj->cap->edit_published_posts ] ) ) ) {
-			$allcaps[ $obj->cap->edit_published_posts ] = true;
-		} elseif ( 'private' === get_post_status( $post_id ) &&
-		           ( isset( $obj->cap->edit_private_posts ) && ! empty( $current_user->allcaps[ $obj->cap->edit_private_posts ] ) ) ) {
-			$allcaps[ $obj->cap->edit_private_posts ] = true;
+		$post_type = get_post_type_object( $post->post_type );
+		if ( ! $post_type || ! $post_type->map_meta_cap || ! $this->is_post_type_enabled( $post->post_type ) ) {
+			return $caps;
 		}
 
-		$allcaps[ $obj->cap->edit_others_posts ] = true;
+		$action = $actions[ $cap ];
+		$key    = array_search( $post_type->cap->{ $action . '_others_posts' }, $caps, true );
+		if ( false === $key || ! is_coauthor_for_post( $user_id, $post->ID ) ) {
+			return $caps;
+		}
+
+		$caps[ $key ] = $post_type->cap->{ $action . '_posts' };
+
+		// Like core does for the post author, a trashed post that was published or
+		// scheduled still needs the published cap.
+		if ( 'trash' === $post->post_status && in_array( get_post_meta( $post->ID, '_wp_trash_meta_status', true ), array( 'publish', 'future' ), true ) ) {
+			$caps[] = $post_type->cap->{ $action . '_published_posts' };
+		}
+
+		return $caps;
+	}
+
+	/**
+	 * Notes the post being saved once core has verified its save nonce.
+	 *
+	 * Core's post.php verifies the update-post_{ID} nonce before it saves a post
+	 * from the classic editor (editpost) or stores a preview (preview), and both
+	 * then reach _wp_translate_postdata(). Any other nonce check clears it.
+	 *
+	 * @since 4.2.0
+	 *
+	 * @param int|string $action The nonce action.
+	 * @param int|false  $result Whether the nonce is valid.
+	 */
+	public function allow_coauthor_save( $action, $result ): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Core has just verified the nonce.
+		$post_id = isset( $_POST['post_ID'] ) ? absint( $_POST['post_ID'] ) : 0;
+
+		$this->coauthor_save_post_id = ( $result && $post_id && 'update-post_' . $post_id === $action ) ? $post_id : 0;
+	}
+
+	/**
+	 * Lets a co-author save a post they're co-author of from the classic editor.
+	 *
+	 * Core checks the edit_others_posts cap in _wp_translate_postdata() when the
+	 * submitted post_author is not the current user, which is always true for a
+	 * co-author who is not the post author. We only allow it for the post whose
+	 * save nonce core has just verified, only when the post author is not
+	 * changed, and only for the first check after the nonce, which is the one in
+	 * _wp_translate_postdata(). Other admin requests, and later checks in the same
+	 * save such as the sticky handling in edit_post(), see the user's own caps.
+	 *
+	 * @since 4.2.0
+	 *
+	 * @param string[] $caps    Primitive caps required by the user.
+	 * @param string   $cap     Capability being checked.
+	 * @param int      $user_id User ID.
+	 * @return string[] Primitive caps required by the user.
+	 */
+	private function maybe_allow_coauthor_save( $caps, $cap, int $user_id ): array {
+		if ( ! $this->coauthor_save_post_id || did_action( 'pre_post_update' ) ) {
+			return $caps;
+		}
+
+		$post = get_post( $this->coauthor_save_post_id );
+		if ( ! $post || 'revision' === $post->post_type || ! $this->is_post_type_enabled( $post->post_type ) ) {
+			return $caps;
+		}
+
+		$post_type = get_post_type_object( $post->post_type );
+		if ( ! $post_type || $cap !== $post_type->cap->edit_others_posts ) {
+			return $caps;
+		}
+
+		// Only the first check after the nonce.
+		$this->coauthor_save_post_id = 0;
+
+		// Core verified the nonce before allow_coauthor_save() ran.
+		// phpcs:disable WordPress.Security.NonceVerification.Missing
+		if ( ! isset( $_POST['post_author'] ) ) {
+			return $caps;
+		}
+
+		$submitted_author = absint( ! empty( $_POST['post_author_override'] ) ? $_POST['post_author_override'] : $_POST['post_author'] );
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		// Core skips the check for the post author, so they never need the grant.
+		if ( (int) $post->post_author === $user_id || (int) $post->post_author !== $submitted_author || ! is_coauthor_for_post( $user_id, $post->ID ) ) {
+			return $caps;
+		}
+
+		return array( $post_type->cap->edit_posts );
+	}
+
+	/**
+	 * Allows guest authors to edit the post they're co-authors of
+	 *
+	 * @deprecated 4.2.0 Co-author caps are now handled by filter_map_meta_cap().
+	 *
+	 * @param array $allcaps All the capabilities of the user.
+	 * @param array $caps    Unused.
+	 * @param array $args    Unused.
+	 * @return array Unchanged capabilities.
+	 */
+	public function filter_user_has_cap( $allcaps, $caps = array(), $args = array() ) {
+		_deprecated_function( __METHOD__, '4.2.0', 'CoAuthors_Plus::filter_map_meta_cap()' );
 
 		return $allcaps;
 	}
@@ -2389,17 +3156,121 @@ class CoAuthors_Plus {
 		}
 
 		$cache_key = 'author-term-' . $coauthor->user_nicename;
-		if ( false !== ( $term = wp_cache_get( $cache_key, 'co-authors-plus' ) ) ) {
-			return $term;
+		$term      = wp_cache_get( $cache_key, 'co-authors-plus' );
+
+		if ( false === $term ) {
+			// See if the prefixed term is available, otherwise default to just the nicename
+			$term = get_term_by( 'slug', Prefix::prefix_slug( $coauthor->user_nicename ), $this->coauthor_taxonomy );
+			if ( ! $term ) {
+				$term = get_term_by( 'slug', $coauthor->user_nicename, $this->coauthor_taxonomy );
+			}
+			wp_cache_set( $cache_key, $term, 'co-authors-plus' );
 		}
 
-		// See if the prefixed term is available, otherwise default to just the nicename
-		$term = get_term_by( 'slug', 'cap-' . $coauthor->user_nicename, $this->coauthor_taxonomy );
-		if ( ! $term ) {
-			$term = get_term_by( 'slug', $coauthor->user_nicename, $this->coauthor_taxonomy );
+		// The slug cap-foo is foo's prefixed term, not cap-foo's, unless the term holds cap-foo's login.
+		if (
+			$term
+			&& $term->slug === $coauthor->user_nicename
+			&& Prefix::slug_has_prefix( $term->slug )
+			&& $term->name !== $coauthor->user_login
+		) {
+			return false;
 		}
-		wp_cache_set( $cache_key, $term, 'co-authors-plus' );
+
+		// A user with the same nicename as a guest author has an unprefixed term instead, with their login as its name.
+		if (
+			$term
+			&& $coauthor instanceof WP_User
+			&& (
+				$this->is_other_guest_authors_nicename( Prefix::strip_slug_prefix( $term->slug ), $coauthor )
+				|| ( $term->slug === $coauthor->user_nicename && $this->is_other_guest_authors_nicename( $term->slug, $coauthor ) )
+			)
+		) {
+			$own_term = Prefix::slug_has_prefix( $coauthor->user_nicename ) ? false : get_term_by( 'slug', $coauthor->user_nicename, $this->coauthor_taxonomy );
+
+			return $own_term && $own_term->term_id !== $term->term_id && $own_term->name === $coauthor->user_login ? $own_term : false;
+		}
+
 		return $term;
+	}
+
+	/**
+	 * Get the co-author an author term belongs to.
+	 *
+	 * A term slug isn't a nicename. cap-foo is foo's term even if a user's nicename
+	 * is cap-foo, so a user found by the whole slug has to own the term.
+	 *
+	 * @since 4.2.1
+	 * @internal
+	 *
+	 * @param WP_Term $term The author term.
+	 * @return object|false The co-author on success.
+	 */
+	public function get_coauthor_by_term( $term ) {
+		$nicename = Prefix::strip_slug_prefix( $term->slug );
+
+		if ( ! Prefix::slug_has_prefix( $nicename ) ) {
+			$coauthor = $this->get_coauthor_by( 'user_nicename', $nicename );
+			$user     = $coauthor instanceof WP_User ? $coauthor : ( $coauthor->wp_user ?? null );
+
+			// A guest author with a prefixed term can share a nicename with the user whose unprefixed term this is.
+			$is_owner_known = $coauthor && ( $nicename !== $term->slug || $this->owns_author_term( $coauthor, $term ) );
+
+			// The term name is its owner's login. Checking it avoids the uncached user lookup below.
+			if ( $is_owner_known && ( ! $user || $user->user_login === $term->name || ( $user !== $coauthor && $coauthor->user_nicename === $nicename ) ) ) {
+				return $coauthor;
+			}
+
+			// It could instead be a user's unprefixed term.
+			$user = get_user_by( 'slug', $term->slug );
+			if ( $user && $this->owns_author_term( $user, $term ) ) {
+				return $this->get_coauthor_for_user( $user );
+			}
+
+			// A user's unprefixed term isn't the guest author's once the user's nicename changes.
+			if ( ! $is_owner_known && $coauthor && ! $coauthor instanceof WP_User ) {
+				$named_user = get_user_by( 'login', $term->name );
+				if ( sanitize_title( $term->name ) !== $nicename || ( $named_user && $named_user->ID !== $this->extract_wp_user_id( $coauthor ) ) ) {
+					return false;
+				}
+			}
+
+			return $coauthor;
+		}//end if
+
+		// A doubled prefix means the co-author's own user_nicename starts with
+		// 'cap-'. e.g. "Cap Ri" -> "cap-cap-ri". So cap-cap-ri is never ri's term.
+		foreach ( array( $term->slug, $nicename ) as $value ) {
+			$coauthor = $this->get_coauthor_by( 'user_nicename', $value );
+			if ( $coauthor && ! $coauthor instanceof WP_User ) {
+				// Editing a guest author doesn't clear the cached lookup by whole slug.
+				$coauthor = $this->get_coauthor_by( 'ID', $coauthor->ID );
+			}
+
+			if ( $coauthor && $this->owns_author_term( $coauthor, $term ) ) {
+				return $coauthor;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether an author term is a co-author's own, or their linked user's.
+	 *
+	 * @param object|false $coauthor The co-author.
+	 * @param WP_Term      $term     The author term.
+	 * @return bool
+	 */
+	private function owns_author_term( $coauthor, $term ): bool {
+		foreach ( array( $coauthor, $coauthor->wp_user ?? null ) as $owner ) {
+			$own_term = $this->get_author_term( $owner );
+			if ( $own_term && $own_term->term_id === $term->term_id ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -2428,7 +3299,19 @@ class CoAuthors_Plus {
 				wp_update_term( $term->term_id, $this->coauthor_taxonomy, array( 'description' => $term_description ) );
 			}
 		} else {
-			$coauthor_slug = 'cap-' . $coauthor->user_nicename;
+			$coauthor_slug = Prefix::prefix_slug( $coauthor->user_nicename );
+
+			// The prefixed slug is for the guest author with the same nicename. Without it, they have the unprefixed
+			// one, and a 'cap-' one is for someone else.
+			if ( $coauthor instanceof WP_User && $this->is_other_guest_authors_nicename( $coauthor->user_nicename, $coauthor ) ) {
+				$prefixed_term = get_term_by( 'slug', $coauthor_slug, $this->coauthor_taxonomy );
+				$coauthor_slug = $coauthor->user_nicename;
+
+				if ( ! $prefixed_term || Prefix::slug_has_prefix( $coauthor_slug ) || get_term_by( 'slug', $coauthor_slug, $this->coauthor_taxonomy ) ) {
+					return false;
+				}
+			}
+
 			$args          = array(
 				'slug'        => $coauthor_slug,
 				'description' => $term_description,
@@ -2439,7 +3322,7 @@ class CoAuthors_Plus {
 			if ( is_wp_error( $new_term ) ) {
 				return $new_term;
 			}
-		}
+		}//end if
 		wp_cache_delete( 'author-term-' . $coauthor->user_nicename, 'co-authors-plus' );
 		return $this->get_author_term( $coauthor );
 	}
@@ -2529,10 +3412,10 @@ class CoAuthors_Plus {
 	 * @since 3.1
 	 *
 	 * @param array $og_tags Required. Array of Open Graph Tags.
-	 * @param array $image_dimensions Required. Dimensions for images used.
+	 * @param array $image_dimensions Optional. Dimensions for images used.
 	 * @return array Open Graph Tags either as they were passed or updated.
 	 */
-	public function filter_jetpack_open_graph_tags( $og_tags, $image_dimensions ): array {
+	public function filter_jetpack_open_graph_tags( $og_tags, $image_dimensions = array() ): array {
 
 		if ( is_author() ) {
 			$author = get_queried_object();
@@ -2634,12 +3517,14 @@ class CoAuthors_Plus {
 	 * `get_the_archive_title_prefix` filters ran, so the core/query-title block's
 	 * `showPrefix` toggle is honoured.
 	 *
-	 * @param string $title          Archive title.
-	 * @param string $original_title Archive title without prefix. Unused.
-	 * @param string $prefix         Archive title prefix as resolved by core.
+	 * @param string|null $title          Archive title. Core passes null when a
+	 *                                    category or tag archive has no queried term.
+	 * @param string      $original_title Archive title without prefix. Unused.
+	 * @param string      $prefix         Archive title prefix as resolved by core.
 	 * @return string Archive title.
 	 */
 	public function filter_author_archive_title( $title, $original_title = '', $prefix = '' ): string {
+		$title = (string) $title;
 
 		// Bail if not an author archive template.
 		if ( ! is_author() ) {
@@ -2651,24 +3536,30 @@ class CoAuthors_Plus {
 			return $title;
 		}
 
-		$author_slug = sanitize_user( $author_name_var );
+		$author_slug = sanitize_title( $author_name_var );
 		$author      = $this->get_coauthor_by( 'user_nicename', $author_slug );
 
 		if ( ! is_object( $author ) || empty( $author->display_name ) ) {
 			return $title;
 		}
 
+		$display_name = esc_html( $author->display_name );
+
 		if ( '' === $prefix ) {
-			return $author->display_name;
+			return $display_name;
 		}
 
 		// Match core's `%1$s %2$s` archive-title format. The translatable part
 		// is the prefix, which core has already resolved before reaching here.
-		return sprintf( '%1$s %2$s', $prefix, $author->display_name );
+		return sprintf( '%1$s %2$s', $prefix, $display_name );
 	}
 
 	/**
 	 * Get the post count for the guest author
+	 *
+	 * For a linked guest author, this includes the linked user's posts.
+	 *
+	 * @since 4.2.1 Includes the linked user's posts when the guest author's own term has none.
 	 *
 	 * @param object $guest_author guest-author object.
 	 * @return int post count for the guest author
@@ -2678,21 +3569,16 @@ class CoAuthors_Plus {
 			return 0;
 		}
 
-		$term       = $this->get_author_term( $guest_author );
-		$guest_term = get_term_by( 'slug', 'cap-' . $guest_author->user_nicename, $this->coauthor_taxonomy );
-
-		if ( is_object( $guest_term )
-			&& ! empty( $guest_author->linked_account )
-			&& $guest_term->count ) {
+		if ( ! empty( $guest_author->linked_account ) ) {
 			$user = get_user_by( 'login', $guest_author->linked_account );
 			if ( is_object( $user ) ) {
 				return count_user_posts( $user->ID ); // phpcs:ignore
 			}
-		} elseif ( $term ) {
-			return $term->count;
 		}
 
-		return 0;
+		$term = $this->get_author_term( $guest_author );
+
+		return $term ? $term->count : 0;
 	}
 
 	/**
@@ -2760,12 +3646,7 @@ class CoAuthors_Plus {
 	 * @return WP_REST_Response $response Same response, possibly mutated to eliminate value of description.
 	 */
 	public function conditionally_hide_author_term_description( WP_REST_Response $response ): \WP_REST_Response {
-		$capability = apply_filters(
-			'coauthors_rest_view_description_cap',
-			'edit_posts'
-		);
-
-		if ( current_user_can( $capability ) ) {
+		if ( $this->current_user_can_view_author_term_description() ) {
 			return $response;
 		}
 
@@ -2783,6 +3664,66 @@ class CoAuthors_Plus {
 	}
 
 	/**
+	 * Remove the description from XML-RPC author terms for users who cannot view it.
+	 *
+	 * @param array $term Term data prepared for XML-RPC.
+	 * @return array
+	 */
+	public function conditionally_hide_xmlrpc_author_term_description( $term ) {
+		if ( $this->coauthor_taxonomy === $term['taxonomy'] && ! $this->current_user_can_view_author_term_description() ) {
+			unset( $term['description'] );
+		}
+
+		return $term;
+	}
+
+	/**
+	 * Order author terms by name, for users who cannot view the description they asked to order by.
+	 *
+	 * @param array $args Arguments for get_terms().
+	 * @return array
+	 */
+	public function filter_author_terms_orderby( $args ) {
+		if (
+			in_array( $this->coauthor_taxonomy, (array) ( $args['taxonomy'] ?? array() ), true )
+			&& is_string( $args['orderby'] ?? null )
+			&& 'description' === strtolower( $args['orderby'] )
+			&& ! $this->current_user_can_view_author_term_description()
+		) {
+			$args['orderby'] = 'name';
+		}
+
+		return $args;
+	}
+
+	/**
+	 * Apply the author term order rule to the XML-RPC method that takes an order.
+	 *
+	 * @param string $method XML-RPC method being called.
+	 */
+	public function filter_xmlrpc_author_terms_orderby( $method ): void {
+		if ( 'wp.getTerms' === $method ) {
+			add_filter( 'get_terms_args', array( $this, 'filter_author_terms_orderby' ) );
+		}
+	}
+
+	/**
+	 * Whether the current user can view author term descriptions.
+	 *
+	 * @return bool
+	 */
+	private function current_user_can_view_author_term_description(): bool {
+		// The description holds every co-author's email address, which core only
+		// shows to users who can list users.
+		$capability = apply_filters(
+			'coauthors_rest_view_description_cap',
+			'list_users'
+		);
+
+		return current_user_can( $capability );
+	}
+
+	/**
 	 * Create Bulk Edit Co-Authors box.
 	 *
 	 * This is used in the Bulk Edit screen to allow users to set Co-Authors
@@ -2794,7 +3735,7 @@ class CoAuthors_Plus {
 	 * @return void
 	 */
 	public function _action_bulk_edit_custom_box( string $column_name, string $post_type ): void {
-		if ( 'coauthors' !== $column_name || ! $this->is_post_type_enabled( $post_type ) || ! $this->current_user_can_set_authors() ) {
+		if ( 'coauthors' !== $column_name || ! $this->is_post_type_enabled( $post_type ) || ! $this->current_user_can_set_authors( $post_type ) ) {
 			return;
 		}
 		?>
@@ -2814,24 +3755,30 @@ class CoAuthors_Plus {
 	 * This function is called when the Bulk Edit form is submitted.
 	 * It processes the submitted data and updates the Co-Authors for each post.
 	 *
+	 * Only posts that core actually updated are touched. The submitted post
+	 * list also contains posts core skipped because the user cannot edit them
+	 * or another user has them locked.
+	 *
 	 * @link https://github.com/Automattic/Co-Authors-Plus/issues/551
-	 * @param array $post_data The post data from the bulk edit form.
-	 * @param array $postarr The post array containing the posts being edited.
-	 * @return array $post_data The modified post data.
+	 * @param array $updated IDs of the posts core updated.
+	 * @param array $postarr The shared post data submitted from the bulk edit form.
+	 * @return array $updated The updated post IDs, unchanged.
 	 */
-	public function action_bulk_edit_update_coauthors( array $post_data, array $postarr ): array {
-		if ( empty( $postarr['post'] ) || ! $this->is_post_type_enabled( $postarr['post_type'] ) ) {
-			return $post_data;
+	public function action_bulk_edit_update_coauthors( array $updated, array $postarr ): array {
+		if ( empty( $postarr['coauthors'] ) ) {
+			return $updated;
 		}
 
-		foreach( $postarr['post'] as $post_id ) {
-			$post = get_post( $post_id );
-			if ( $this->current_user_can_set_authors( $post ) && ! empty( $postarr['coauthors'] ) ) {
-				$coauthors = array_map( 'sanitize_title', (array) $postarr['coauthors'] );
+		$coauthors = array_map( 'sanitize_title', (array) $postarr['coauthors'] );
+
+		foreach ( $updated as $post_id ) {
+			// The form's post type is only what the list table showed; check each post's own.
+			$post_type = get_post_type( $post_id );
+			if ( $this->is_post_type_enabled( $post_type ) && $this->current_user_can_set_authors( $post_type ) && current_user_can( 'edit_post', $post_id ) ) {
 				$this->add_coauthors( $post_id, $coauthors );
 			}
 		}
 
-		return $post_data;
+		return $updated;
 	}
 }

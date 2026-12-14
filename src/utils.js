@@ -1,4 +1,5 @@
 import { applyFilters } from '@wordpress/hooks';
+import { decodeEntities } from '@wordpress/html-entities';
 
 /**
  * Normalize the raw coauthors value from the core entity store into
@@ -57,32 +58,28 @@ export const needsPostIdFallback = ( coauthors ) => {
 /**
  * Move an item up or down in an array.
  *
- * @param {string} targetItem Item to move.
+ * The array is returned unchanged when the move would leave it — moving the
+ * first item up or the last item down — or when the item is not in the list at
+ * all. Without that guard, moving the first item up splices at index -1, which
+ * wraps it to second-from-last instead of doing nothing.
+ *
+ * @param {Object} targetItem Item to move.
  * @param {Array}  itemsArr   Array in which to move the item.
  * @param {string} direction  'up' or 'down'
  * @return {Array} Array with reordered items.
  */
 export const moveItem = ( targetItem, itemsArr, direction ) => {
-	const currIndex = itemsArr
-		.map( ( item ) => item.value )
-		.indexOf( targetItem.value );
-	const indexUpdate = direction === 'up' ? -1 : 1;
-	const newIndex = currIndex + indexUpdate;
+	const currIndex = itemsArr.findIndex(
+		( item ) => item.value === targetItem.value
+	);
+	const newIndex = currIndex + ( 'up' === direction ? -1 : 1 );
 
-	const arrCopy = itemsArr.map( ( item ) => Object.assign( {}, item ) );
-	const targetCopy = arrCopy[ currIndex ];
+	if ( currIndex < 0 || newIndex < 0 || newIndex >= itemsArr.length ) {
+		return itemsArr;
+	}
 
-	const newItems = ( () => {
-		return arrCopy.filter( ( item ) => {
-			if ( item.value ) {
-				return item.value !== targetCopy.value;
-			}
-			return item !== targetCopy;
-		} );
-	} )();
-	const sortedArr = [ ...newItems ];
-
-	sortedArr.splice( newIndex, 0, targetCopy );
+	const sortedArr = [ ...itemsArr ];
+	sortedArr.splice( newIndex, 0, sortedArr.splice( currIndex, 1 )[ 0 ] );
 
 	return sortedArr;
 };
@@ -105,17 +102,17 @@ export const removeItem = ( targetItem, itemsArr ) => {
  * @param {string} newAuthorValue
  * @param {Array}  currAuthors
  * @param {Array}  dropDownAuthors
- * @return {Array} Author objects including the new author.
+ * @return {Array} Author objects including the new author, or unchanged if not found.
  */
 export const addItemByValue = (
 	newAuthorValue,
 	currAuthors,
 	dropDownAuthors
 ) => {
-	const newAuthorObj = dropDownAuthors.filter(
+	const newAuthorObj = dropDownAuthors.find(
 		( item ) => item.value === newAuthorValue
 	);
-	return [ ...currAuthors, newAuthorObj[ 0 ] ];
+	return newAuthorObj ? [ ...currAuthors, newAuthorObj ] : currAuthors;
 };
 
 /**
@@ -162,20 +159,22 @@ export const buildCoauthorTermIds = (
  * @param {string} author.id           The author ID.
  * @param {string} author.displayName  Name to display in the UI.
  * @param {string} author.userNicename The unique username.
- * @param {string} author.email        The author's email address.
- * @param {string} author.userType     The entity type, either 'wpuser' or 'guest-user'.
+ * @param {string} author.email        The author's email address. Can be empty when filtered out.
+ * @param {string} author.userType     The entity type, either 'wpuser' or 'guest-author'.
  *
  * @return {Object} The object containing data relevant to the Coauthors component.
  */
 export const formatAuthorData = ( author ) => {
-	const { id, displayName, userNicename, email, userType, termId } = author;
+	const { id, userNicename, email, userType, termId } = author;
+	// WordPress stores display names with &, < and > entity-encoded.
+	const displayName = decodeEntities( author.displayName );
 
 	return {
 		id,
 		termId,
 		label: applyFilters(
 			'coAuthors.formatAuthorData.label',
-			`${ displayName } | ${ email }`,
+			email ? `${ displayName } | ${ email }` : displayName,
 			author
 		),
 		display: displayName,
