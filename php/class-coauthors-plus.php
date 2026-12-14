@@ -2753,10 +2753,12 @@ class CoAuthors_Plus {
 				'user_login',
 			),
 			'capability'     => array( $cap ),
-			'fields'         => 'all_with_meta',
 		);
 		$args        = apply_filters( 'coauthors_search_authors_get_users_args', $args );
-		$found_users = get_users( $args );
+		// The loop below calls WP_User methods, so results must stay objects.
+		// A filter cannot override 'fields' to scalars like 'ID'.
+		$args['fields'] = 'all_with_meta';
+		$found_users    = get_users( $args );
 
 		foreach ( $found_users as $found_user ) {
 			// get_users()'s 'capability' arg bounds the query but isn't the

@@ -314,4 +314,34 @@ class SearchAuthorsTest extends TestCase {
 		$this->assertSame( 'linkedsubscriber', $authors['linkedsubscriber']->linked_account );
 	}
 
+	/**
+	 * Checks search_authors() does not fatal when a filter sets fields to ID.
+	 *
+	 * The back-fill loop needs WP_User objects. The get_users_args filter
+	 * must not be able to turn results into scalars.
+	 *
+	 * @covers ::search_authors
+	 */
+	public function test_search_authors_ignores_fields_id_from_get_users_args_filter(): void {
+
+		global $coauthors_plus;
+
+		$prefix = 'fieldcheck';
+		$editor = $this->create_editor( "{$prefix}_editor" );
+
+		$force_id_fields = static function ( $args ) {
+			$args['fields'] = 'ID';
+			return $args;
+		};
+		add_filter( 'coauthors_search_authors_get_users_args', $force_id_fields );
+
+		try {
+			$authors = $coauthors_plus->search_authors( $prefix );
+		} finally {
+			remove_filter( 'coauthors_search_authors_get_users_args', $force_id_fields );
+		}
+
+		$this->assertArrayHasKey( $editor->user_login, $authors );
+		$this->assertNotEmpty( $coauthors_plus->get_author_term( $editor ) );
+	}
 }
