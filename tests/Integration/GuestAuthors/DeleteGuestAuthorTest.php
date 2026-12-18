@@ -228,6 +228,13 @@ class DeleteGuestAuthorTest extends TestCase {
 			)
 		);
 		$user            = $this->create_author( 'mapped' );
+		// Registration creates a term; remove it so the reassignment path still
+		// handles a user who has never had an author term.
+		$term = $coauthors_plus->get_author_term( $user );
+		if ( $term ) {
+			wp_delete_term( $term->term_id, $coauthors_plus->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $user->user_nicename, 'co-authors-plus' );
+		}
 		$this->assertFalse( $coauthors_plus->get_author_term( $user ) );
 
 		if ( $linked ) {

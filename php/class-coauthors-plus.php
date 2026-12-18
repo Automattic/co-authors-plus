@@ -128,6 +128,16 @@ class CoAuthors_Plus {
 		// Keep an existing co-author's search term (and its cache) in step when the user's profile changes.
 		add_action( 'profile_update', array( $this, 'update_author_term_on_profile_update' ) );
 
+		// Create the author term proactively when a user is registered, added to a
+		// blog, or promoted to a role that can edit posts. The term is gated by the
+		// co-author capability, so the callback is safe on every user lifecycle
+		// event. Ensures the term exists before anyone searches, avoiding stale
+		// cache issues on persistent object caches.
+		add_action( 'user_register', array( $this, 'create_author_term_on_user_registration' ) );
+		add_action( 'add_user_to_blog', array( $this, 'create_author_term_on_user_registration' ) );
+		add_action( 'set_user_role', array( $this, 'create_author_term_on_user_registration' ) );
+		add_action( 'add_user_role', array( $this, 'create_author_term_on_user_registration' ) );
+
 		add_filter( 'get_usernumposts', array( $this, 'filter_count_user_posts' ), 10, 4 );
 
 		// Action to set up co-author auto-suggest
@@ -2768,35 +2778,65 @@ class CoAuthors_Plus {
 			'search' => $search,
 			'get'    => 'all',
 			'number' => 10,
+			'offset' => 0,
 		);
 		$args = apply_filters( 'coauthors_search_authors_get_terms_args', $args );
-		add_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
-		$found_terms = get_terms( array_merge( array( 'taxonomy' => $this->coauthor_taxonomy ), $args ) );
-		remove_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
 
-		if ( empty( $found_terms ) ) {
-			return array();
-		}
-
-		// Get the guest author objects
-		$found_users = array();
-		foreach ( $found_terms as $found_term ) {
-			$found_user = $this->get_coauthor_by_term( $found_term );
-			if ( ! empty( $found_user ) ) {
-				$found_users[ $found_user->user_login ] = $found_user;
-			}
-		}
-
-		// Allow users to always filter out certain users if needed (e.g. administrators)
+		// Allow users to always filter out certain users if needed (e.g. administrators).
 		$ignored_authors = apply_filters( 'coauthors_edit_ignored_authors', $ignored_authors );
-		foreach ( $found_users as $key => $found_user ) {
-			// Make sure the user is contributor and above (or a custom cap)
-			if ( in_array( $found_user->user_nicename, $ignored_authors, true ) ) { // AJAX sends a list of already present *users_nicenames*
-				unset( $found_users[ $key ] );
-			} elseif ( 'wpuser' === $found_user->type && false === $found_user->has_cap( apply_filters( 'coauthors_edit_author_cap', 'edit_posts' ) ) ) {
-				unset( $found_users[ $key ] );
+
+		$page_size   = isset( $args['number'] ) ? absint( $args['number'] ) : 0;
+		$offset      = isset( $args['offset'] ) ? absint( $args['offset'] ) : 0;
+		$found_users = array();
+
+		// A term can resolve to an ignored author or a user without the author
+		// capability. Keep paging until the requested number of usable results
+		// is found or the matching terms are exhausted.
+		while ( true ) {
+			$page_args = $args;
+			if ( $page_size > 0 ) {
+				$page_args['number'] = $page_size;
+				$page_args['offset'] = $offset;
 			}
-		}
+
+			add_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
+			$found_terms = get_terms( array_merge( array( 'taxonomy' => $this->coauthor_taxonomy ), $page_args ) );
+			remove_filter( 'terms_clauses', array( $this, 'filter_terms_clauses' ) );
+
+			if ( is_wp_error( $found_terms ) || ! is_array( $found_terms ) || empty( $found_terms ) ) {
+				break;
+			}
+
+			foreach ( $found_terms as $found_term ) {
+				$found_user = $this->get_coauthor_by_term( $found_term );
+				if ( empty( $found_user ) || isset( $found_users[ $found_user->user_login ] ) ) {
+					continue;
+				}
+
+				// AJAX sends a list of already present *users_nicenames*.
+				if ( in_array( $found_user->user_nicename, $ignored_authors, true ) ) {
+					continue;
+				}
+
+				// Make sure the user is contributor and above (or a custom cap).
+				if ( 'wpuser' === $found_user->type && false === $found_user->has_cap( apply_filters( 'coauthors_edit_author_cap', 'edit_posts' ) ) ) {
+					continue;
+				}
+
+				$found_users[ $found_user->user_login ] = $found_user;
+
+				if ( $page_size > 0 && count( $found_users ) >= $page_size ) {
+					break;
+				}
+			}//end foreach
+
+			if ( $page_size <= 0 || count( $found_terms ) < $page_size || count( $found_users ) >= $page_size ) {
+				break;
+			}
+
+			$offset += $page_size;
+		}//end while
+
 		return $found_users;
 	}
 
@@ -3342,6 +3382,47 @@ class CoAuthors_Plus {
 		if ( $this->get_author_term( $user ) ) {
 			$this->update_author_term( $user );
 		}
+	}
+
+	/**
+	 * Create an author term for a new or changed user.
+	 *
+	 * Runs on user registration, on being added to a blog, and on role changes.
+	 * The term is created only for users with the co-author capability on the
+	 * current site, so subscribers and users without a role never get a term.
+	 * Creating terms proactively (rather than only lazily during the author
+	 * search back-fill) avoids the stale search results that a persistent object
+	 * cache can surface when a brand-new author has no term yet.
+	 *
+	 * On multisite, user_register fires before the user is a member of any blog,
+	 * so the capability check returns false and add_user_to_blog covers them.
+	 *
+	 * @since 4.2.0
+	 *
+	 * @param int $user_id The ID of the user.
+	 * @return void
+	 */
+	public function create_author_term_on_user_registration( $user_id ): void {
+		$user = get_user_by( 'id', $user_id );
+		if ( ! $user ) {
+			return;
+		}
+
+		// Only create a term if the user has the required capability on the
+		// current site. On multisite, user_register fires before the user is
+		// added to any blog, so user_can() correctly returns false until
+		// add_user_to_blog fires.
+		$capability = apply_filters( 'coauthors_edit_author_cap', 'edit_posts' );
+		if ( ! user_can( $user, $capability ) ) {
+			return;
+		}
+
+		// Avoid creating a duplicate term if one already exists.
+		if ( $this->get_author_term( $user ) ) {
+			return;
+		}
+
+		$this->update_author_term( $user );
 	}
 
 	/**

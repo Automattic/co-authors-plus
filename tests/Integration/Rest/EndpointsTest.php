@@ -407,6 +407,12 @@ class EndpointsTest extends TestCase {
 		global $coauthors_plus;
 
 		$author = $this->create_author();
+		// Registration creates a term; remove it so this test isolates formatting.
+		$term = $coauthors_plus->get_author_term( $author );
+		if ( $term ) {
+			wp_delete_term( $term->term_id, $coauthors_plus->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $author->user_nicename, 'co-authors-plus' );
+		}
 
 		$this->assertFalse( $coauthors_plus->get_author_term( $author ) );
 
@@ -463,6 +469,12 @@ class EndpointsTest extends TestCase {
 		global $coauthors_plus;
 
 		$author = $this->create_author( 'termless_searchable' );
+		// Registration creates a term; remove it to model the legacy state.
+		$term = $coauthors_plus->get_author_term( $author );
+		if ( $term ) {
+			wp_delete_term( $term->term_id, $coauthors_plus->coauthor_taxonomy );
+			wp_cache_delete( 'author-term-' . $author->user_nicename, 'co-authors-plus' );
+		}
 		$this->assertFalse( $coauthors_plus->get_author_term( $author ) );
 
 		$get_request = new \WP_REST_Request( 'GET' );
