@@ -1,6 +1,6 @@
 # Co-Authors Plus
 
-Stable tag: 4.2.3  
+Stable tag: 4.2.4  
 Requires at least: 6.4  
 Tested up to: 7.1  
 Requires PHP: 7.4  
