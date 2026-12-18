@@ -1,6 +1,6 @@
 # Co-Authors Plus
 
-Stable tag: 4.2.3  
+Stable tag: 4.2.4  
 Requires at least: 6.4  
 Tested up to: 7.1  
 Requires PHP: 7.4  
@@ -83,6 +83,11 @@ Yes. Many parts of Co-Authors Plus can be changed with a filter, for example mak
 
 The highlights of recent releases are below. Every change, including older releases, is listed in [CHANGELOG.md](https://github.com/Automattic/co-authors-plus/blob/main/CHANGELOG.md).
 
+### 4.2.4
+
+- **Fixed:** Users' author archives no longer show a critical error when another plugin, such as WooCommerce One Page Checkout, looks up the page early.
+- **Fixed:** In feeds that list co-authors as links, each link shows its own co-author's name.
+
 ### 4.2.3
 
 - **Changed:** Author terms can only be changed by Co-Authors Plus and its WP-CLI commands, and guest author profile fields only on the guest author screen.
@@ -127,6 +132,10 @@ The highlights of recent releases are below. Every change, including older relea
 - **Security:** Tighter permission checks for managing guest authors, and no more user logins in public REST responses.
 
 ## Upgrade Notice
+
+### 4.2.4
+
+Bug fix release. If users' author archives show a critical error on 4.2.3, for example on a site running WooCommerce One Page Checkout, this fixes it.
 
 ### 4.2.3
 
