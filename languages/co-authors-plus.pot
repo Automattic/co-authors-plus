@@ -2,14 +2,14 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Co-Authors Plus 4.2.3\n"
+"Project-Id-Version: Co-Authors Plus 4.2.4\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/co-authors-plus\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-11T16:22:21+00:00\n"
+"POT-Creation-Date: 2026-12-18T10:22:23+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: co-authors-plus\n"
@@ -268,8 +268,8 @@ msgstr ""
 #: php/blocks/block-coauthor-avatar/class-block-coauthor-avatar.php:132
 #: php/blocks/block-coauthor-image/class-block-coauthor-image.php:120
 #: php/blocks/block-coauthor-name/class-block-coauthor-name.php:73
-#: template-tags.php:295
-#: template-tags.php:722
+#: template-tags.php:305
+#: template-tags.php:732
 #, php-format
 msgid "Posts by %s"
 msgstr ""
@@ -748,8 +748,8 @@ msgstr ""
 #: php/class-coauthors-plus.php:741
 #: php/class-coauthors-plus.php:871
 #: php/class-coauthors-plus.php:1024
-#: php/class-coauthors-plus.php:3364
-#: php/class-coauthors-plus.php:3733
+#: php/class-coauthors-plus.php:3365
+#: php/class-coauthors-plus.php:3734
 #: build/index.js:1
 #: src/index.js:24
 msgid "Authors"
@@ -765,7 +765,7 @@ msgstr ""
 
 #: php/class-coauthors-plus.php:818
 #: php/class-coauthors-plus.php:1026
-#: php/class-coauthors-plus.php:2837
+#: php/class-coauthors-plus.php:2838
 msgid "Click on an author to change them. Drag to change their order. Click on <strong>Remove</strong> to remove them."
 msgstr ""
 
@@ -796,32 +796,32 @@ msgstr ""
 msgid "This filter is deprecated when saving via the REST API and will be removed in a future version. Use the set_object_terms action for the author taxonomy instead."
 msgstr ""
 
-#: php/class-coauthors-plus.php:2832
+#: php/class-coauthors-plus.php:2833
 #: php/class-coauthors-wp-list-table.php:244
 msgid "Edit"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2833
+#: php/class-coauthors-plus.php:2834
 msgid "Remove"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2834
+#: php/class-coauthors-plus.php:2835
 msgid "Are you sure you want to remove this author?"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2835
+#: php/class-coauthors-plus.php:2836
 msgid "Click to change this author, or drag to change their position"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2836
+#: php/class-coauthors-plus.php:2837
 msgid "Search for an author"
 msgstr ""
 
-#: php/class-coauthors-plus.php:2878
+#: php/class-coauthors-plus.php:2879
 msgid "Mine"
 msgstr ""
 
-#: php/class-coauthors-plus.php:3736
+#: php/class-coauthors-plus.php:3737
 msgid "Leave the field below blank to keep the Authors unchanged. Any change here will overwrite all previously assigned Authors."
 msgstr ""
 
@@ -1193,8 +1193,8 @@ msgid "Written by"
 msgstr ""
 
 #. translators: Author display name.
-#: template-tags.php:482
-#: template-tags.php:494
+#: template-tags.php:492
+#: template-tags.php:504
 #, php-format
 msgid "Visit %s&#8217;s website"
 msgstr ""
