@@ -274,16 +274,26 @@ function coauthors_posts_links_single( $author ) {
 	}
 
 	/*
-	 * When template tags are auto-applied, filter_the_author() replaces the name
-	 * with the whole co-author list, so take it off while this link is built.
+	 * CAP's own the_author filters replace whatever name they are given: the
+	 * template filter with the whole co-author list when template tags are
+	 * auto-applied, and the feed filter with the first co-author's name in feeds.
+	 * Take them off while this link is built so it carries this co-author's name.
 	 *
 	 * @see https://github.com/Automattic/Co-Authors-Plus/issues/279
 	 */
-	global $coauthors_plus_template_filters;
-	$the_author_filter = array( $coauthors_plus_template_filters, 'filter_the_author' );
-	$priority          = $coauthors_plus_template_filters instanceof CoAuthors_Template_Filters ? has_filter( 'the_author', $the_author_filter ) : false;
-	if ( false !== $priority ) {
-		remove_filter( 'the_author', $the_author_filter, $priority );
+	global $coauthors_plus_template_filters, $coauthors_plus_feed_filters;
+	$unhooked = array();
+	foreach (
+		array(
+			array( $coauthors_plus_template_filters, 'filter_the_author' ),
+			array( $coauthors_plus_feed_filters, 'filter_the_author_rss' ),
+		) as $the_author_filter
+	) {
+		$priority = is_object( $the_author_filter[0] ) ? has_filter( 'the_author', $the_author_filter ) : false;
+		if ( false !== $priority ) {
+			remove_filter( 'the_author', $the_author_filter, $priority );
+			$unhooked[] = array( $the_author_filter, $priority );
+		}
 	}
 
 	$display_name = apply_filters( 'the_author', $author->display_name ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, applied as get_the_author() does.
@@ -299,7 +309,7 @@ function coauthors_posts_links_single( $author ) {
 	);
 	$args         = apply_filters( 'coauthors_posts_link', $args, $author );
 
-	if ( false !== $priority ) {
+	foreach ( $unhooked as list( $the_author_filter, $priority ) ) {
 		add_filter( 'the_author', $the_author_filter, $priority );
 	}
 
