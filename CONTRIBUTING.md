@@ -232,4 +232,11 @@ This section is for maintainers.
 
 The version number lives in the `co-authors-plus.php` header and the `COAUTHORS_PLUS_VERSION` constant, `package.json`, and the `Stable tag` in `README.md`. A release also updates `CHANGELOG.md` (in [Keep a Changelog](https://keepachangelog.com/en/1.0.0/) format), the changelog and upgrade notice in `README.md`, and the translation template, `languages/co-authors-plus.pot` (run `npm run build` first so the strings in the built JavaScript are included).
 
-Releases merge to `main`. Tagging alone doesn't deploy anything: publishing a GitHub release triggers `.github/workflows/deploy.yml`, which builds the assets, deploys to the WordPress.org plugin repository, and attaches the plugin ZIP to the release.
+Cut releases from a `release/x.y.z` branch into `main`, then push a signed tag for the version on `main`. Pushing the tag is the only release action, and starts two workflows:
+
+- `.github/workflows/release.yml` builds the assets and publishes the GitHub release, with the `CHANGELOG.md` entry as its notes and the plugin ZIP attached.
+- `.github/workflows/deploy.yml` builds the assets and deploys the plugin to WordPress.org.
+
+Don't publish the GitHub release by hand: `release.yml` fails if the release already exists, and publishing one doesn't deploy anything. Both workflows stop if the tag doesn't match the version numbers in the code. A tag with a hyphen, such as `4.3.0-rc.1`, becomes a GitHub pre-release and isn't deployed to WordPress.org.
+
+If a deployment fails, run the "Deploy to WordPress.org" workflow by hand with the tag. It does a dry run unless you clear the "Build and diff against SVN without committing" box.
