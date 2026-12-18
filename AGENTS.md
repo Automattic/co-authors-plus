@@ -40,7 +40,7 @@ co-authors-plus/
 │   ├── Behat/                         # Behat context (FeatureContext)
 │   └── e2e/                           # Playwright E2E specs (requires wp-env)
 ├── features/                          # Behat acceptance tests
-├── .github/workflows/                 # CI: cs-lint, unit, integration, behat, lint, js-test, build, e2e, deploy
+├── .github/workflows/                 # CI: cs-lint, unit, integration, behat, lint, js-test, build, e2e, release, deploy
 └── .phpcs.xml.dist                    # PHPCS configuration
 ```
 
@@ -103,7 +103,7 @@ See `CONTRIBUTING.md` for setup, checks and the contribution workflow. Key point
 - **Post author field sync**: The plugin syncs `wp_posts.post_author` via the `coauthors_set_post_author_field` filter to maintain backward compatibility with queries expecting a single author. Do not break this sync.
 - **SQL query filters**: Author queries are modified via `posts_where`, `posts_join`, and `posts_groupby` filters. Changes to these filters can break archive pages and author queries site-wide.
 - **Block system**: Five Gutenberg blocks use `co-authors-plus/author` block context. The blocks are in `php/blocks/` with React source in `src/blocks/`.
-- **WordPress.org deployment**: Has a deploy workflow for WordPress.org SVN. Do not manually modify SVN assets.
+- **Releases**: Pushing a version tag publishes the GitHub release (`release.yml`) and deploys to WordPress.org SVN (`deploy.yml`). Do not publish the release by hand or manually modify SVN assets. See `CONTRIBUTING.md#releases`.
 
 ## Common Pitfalls
 
