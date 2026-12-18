@@ -2212,7 +2212,8 @@ class CoAuthors_Plus {
 	 * @return bool
 	 */
 	private function is_other_guest_authors_nicename( string $nicename, WP_User $user ): bool {
-		if ( ! $this->is_guest_authors_enabled() ) {
+		// Guest authors load on init, but other code can query authors earlier.
+		if ( ! $this->is_guest_authors_enabled() || ! isset( $this->guest_authors ) ) {
 			return false;
 		}
 
