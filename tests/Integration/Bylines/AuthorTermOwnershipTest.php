@@ -113,6 +113,28 @@ class AuthorTermOwnershipTest extends TestCase {
 		);
 	}
 
+	public function test_an_author_query_before_guest_authors_load_finds_the_users_posts(): void {
+		$author  = $this->create_author( 'jordan' );
+		$post_id = $this->create_post( $author )->ID;
+
+		// Another plugin can run an author query before init priority 10, when guest authors load.
+		$guest_authors             = $this->_cap->guest_authors;
+		$this->_cap->guest_authors = null;
+
+		try {
+			$query = new \WP_Query(
+				array(
+					'author_name' => 'jordan',
+					'fields'      => 'ids',
+				)
+			);
+		} finally {
+			$this->_cap->guest_authors = $guest_authors;
+		}
+
+		$this->assertSame( array( $post_id ), $query->posts );
+	}
+
 	public function test_a_coauthor_keeps_their_shared_posts_on_the_other_authors_archive(): void {
 		$author   = $this->create_author( 'first' );
 		$coauthor = $this->create_author( 'second' );
