@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.4] - 2026-12-18
+
+### Fixed
+
+* Stop a fatal error, new in 4.2.3, on users' author archives when another plugin, such as WooCommerce One Page Checkout, looks up the page's URL before Co-Authors Plus has finished loading by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1664
+* In feeds, `coauthors_posts_links()` gives each link its own co-author's name, rather than the first co-author's name on every link by @GaryJones in https://github.com/Automattic/Co-Authors-Plus/pull/1658
+
+### Maintenance
+
+* Test that a post shared by a user and a guest author is counted once after the two are linked by @sjinks in https://github.com/Automattic/Co-Authors-Plus/pull/1657
+
 ## [4.2.3] - 2026-12-11
 
 **Author terms can now only be changed by Co-Authors Plus and its WP-CLI commands, not through WordPress's own term screens and APIs, and guest author profile fields can only be changed on the guest author screen. `wp co-authors-plus export-coauthors` refuses to write inside the web root. Developers: code that unhooks `fix_author_page` from `the_post` must now unhook `fix_author_page_for_main_query_post` instead.**
@@ -958,6 +969,7 @@ Props to the many people who helped make this release possible: [catchmyfame](ht
 **1.1.0 (Apr. 14, 2009)**
 * Initial beta release.
 
+[4.2.4]: https://github.com/automattic/co-authors-plus/compare/4.2.3...4.2.4
 [4.2.3]: https://github.com/automattic/co-authors-plus/compare/4.2.2...4.2.3
 [4.2.2]: https://github.com/automattic/co-authors-plus/compare/4.2.1...4.2.2
 [4.2.1]: https://github.com/automattic/co-authors-plus/compare/4.2.0...4.2.1
