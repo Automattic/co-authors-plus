@@ -196,6 +196,69 @@ class SearchAuthorsTest extends TestCase {
 	}
 
 	/**
+	 * Checks that matches who can't be co-authors don't use up the 10 results.
+	 *
+	 * The ten Subscribers sort first and keep their author terms, as former
+	 * authors do, so a single page of ten terms holds none of the Editors.
+	 *
+	 * @see https://github.com/Automattic/Co-Authors-Plus/issues/1057
+	 *
+	 * @covers ::search_authors
+	 */
+	public function test_search_authors_skips_matches_who_cannot_be_coauthors(): void {
+
+		global $coauthors_plus;
+
+		for ( $i = 0; $i < 10; $i++ ) {
+			$coauthors_plus->update_author_term( $this->create_subscriber( "max-a-subscriber{$i}" ) );
+		}
+		$editors = array( $this->create_editor( 'max-b-editor1' ), $this->create_editor( 'max-b-editor2' ) );
+
+		$authors = $coauthors_plus->search_authors( 'max' );
+
+		$this->assertSame( wp_list_pluck( $editors, 'user_login' ), array_keys( $authors ) );
+	}
+
+	/**
+	 * Checks that authors already on the byline don't use up the 10 results.
+	 *
+	 * @covers ::search_authors
+	 */
+	public function test_search_authors_skips_ignored_authors_beyond_the_first_ten(): void {
+
+		global $coauthors_plus;
+
+		$ignored = array();
+		for ( $i = 0; $i < 10; $i++ ) {
+			$ignored[] = $this->create_editor( "max-a-editor{$i}" )->user_nicename;
+		}
+		$editor = $this->create_editor( 'max-b-editor' );
+
+		$authors = $coauthors_plus->search_authors( 'max', $ignored );
+
+		$this->assertSame( array( $editor->user_login ), array_keys( $authors ) );
+	}
+
+	/**
+	 * Checks that a search still returns no more than 10 authors.
+	 *
+	 * @covers ::search_authors
+	 */
+	public function test_search_authors_returns_at_most_ten_authors(): void {
+
+		global $coauthors_plus;
+
+		for ( $i = 0; $i < 10; $i++ ) {
+			$coauthors_plus->update_author_term( $this->create_subscriber( "max-a-subscriber{$i}" ) );
+		}
+		for ( $i = 10; $i < 22; $i++ ) {
+			$this->create_editor( "max-b-editor{$i}" );
+		}
+
+		$this->assertCount( 10, $coauthors_plus->search_authors( 'max' ) );
+	}
+
+	/**
 	 * Checks that a linked profile makes a user without the author capability searchable.
 	 *
 	 * @covers ::search_authors
