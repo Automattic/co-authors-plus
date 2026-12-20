@@ -2487,6 +2487,25 @@ class CoAuthors_Plus {
 	}
 
 	/**
+	 * Checks whether the current user can set co-authors on at least one supported post type.
+	 *
+	 * For author searches, which aren't about a specific post.
+	 *
+	 * @since 4.3.0
+	 *
+	 * @return bool
+	 */
+	public function current_user_can_set_authors_on_any_post_type(): bool {
+		foreach ( $this->supported_post_types() as $post_type ) {
+			if ( $this->current_user_can_set_authors( $post_type ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Map the author taxonomy's assign_terms cap to whether the user can set authors.
 	 *
 	 * @param string[] $caps    Primitive caps the user needs.
@@ -2675,6 +2694,10 @@ class CoAuthors_Plus {
 	public function ajax_suggest(): void {
 
 		if ( ! isset( $_REQUEST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_key( wp_unslash( $_REQUEST['_wpnonce'] ) ), 'coauthors-search' ) ) {
+			wp_send_json( array() );
+		}
+
+		if ( ! $this->current_user_can_set_authors_on_any_post_type() ) {
 			wp_send_json( array() );
 		}
 

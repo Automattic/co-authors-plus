@@ -262,13 +262,7 @@ class Endpoints {
 	 * @return bool
 	 */
 	public function can_edit_coauthors(): bool {
-		foreach ( $this->coauthors->supported_post_types() as $post_type ) {
-			if ( $this->coauthors->current_user_can_set_authors( $post_type ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return $this->coauthors->current_user_can_set_authors_on_any_post_type();
 	}
 
 	/**

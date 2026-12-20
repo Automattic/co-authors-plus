@@ -64,6 +64,47 @@ class AjaxSuggestTest extends \WP_Ajax_UnitTestCase {
 		$this->assertSame( 'suggest@example.com', $results[0]['email'] );
 	}
 
+	/**
+	 * @dataProvider data_roles_that_cannot_set_authors
+	 *
+	 * @param string $role Role of the user searching.
+	 */
+	public function test_user_who_cannot_set_authors_gets_no_results( string $role ): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+
+		$this->assertSame( array(), $this->get_suggestions() );
+	}
+
+	public function data_roles_that_cannot_set_authors(): array {
+		return array(
+			'Subscriber'  => array( 'subscriber' ),
+			'Contributor' => array( 'contributor' ),
+			'Author'      => array( 'author' ),
+		);
+	}
+
+	public function test_user_who_can_only_set_authors_on_pages_gets_results(): void {
+		wp_get_current_user()->add_cap( 'edit_others_posts', false );
+
+		$this->assertCount( 1, $this->get_suggestions() );
+	}
+
+	/**
+	 * The coauthors_edit_author_cap filter decides who can be found, not who can search.
+	 */
+	public function test_searching_does_not_need_the_cap_to_be_found(): void {
+		add_filter(
+			'coauthors_edit_author_cap',
+			static function () {
+				return 'byline_eligible';
+			}
+		);
+		$this->author->add_cap( 'byline_eligible' );
+
+		$this->assertFalse( current_user_can( 'byline_eligible' ) );
+		$this->assertCount( 1, $this->get_suggestions() );
+	}
+
 	public function test_filter_can_remove_email(): void {
 		add_filter(
 			'coauthors_ajax_suggest_author_data',
