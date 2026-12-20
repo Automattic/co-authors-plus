@@ -18,7 +18,7 @@ These places use it:
 - the Authors box in the classic editor, and saving it.
 - the Authors panel in the block editor, which is only loaded for users who pass.
 - Quick Edit and Bulk Edit. Bulk Edit also needs `edit_post` on each post.
-- the classic editor's author search. Its nonce is only printed for users who pass.
+- the classic editor's author search. The user must pass for at least one supported post type, as for the `search` endpoint.
 - `post_author` changes on REST saves of the `coauthors` field.
 - the `coauthors/v1` endpoints `search`, `authors-by-term-ids` and `authors/{post_id}`. The `authors/{post_id}` endpoints also need `edit_post` on the post. See the [REST API](./rest-api.md).
 
