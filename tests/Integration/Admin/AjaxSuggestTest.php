@@ -64,6 +64,12 @@ class AjaxSuggestTest extends \WP_Ajax_UnitTestCase {
 		$this->assertSame( 'suggest@example.com', $results[0]['email'] );
 	}
 
+	public function test_subscriber_without_edit_posts_gets_no_results(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+
+		$this->assertSame( array(), $this->get_suggestions() );
+	}
+
 	public function test_filter_can_remove_email(): void {
 		add_filter(
 			'coauthors_ajax_suggest_author_data',

@@ -2678,6 +2678,10 @@ class CoAuthors_Plus {
 			wp_send_json( array() );
 		}
 
+		if ( ! current_user_can( apply_filters( 'coauthors_edit_author_cap', 'edit_posts' ) ) ) {
+			wp_send_json( array() );
+		}
+
 		// jQuery UI autocomplete uses 'term' parameter.
 		$search = isset( $_REQUEST['term'] ) ? strtolower( sanitize_text_field( wp_unslash( $_REQUEST['term'] ) ) ) : '';
 		if ( empty( $search ) ) {
