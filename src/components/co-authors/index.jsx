@@ -380,7 +380,10 @@ const CoAuthors = () => {
 						) }
 					</p>
 					{ createError && (
-						<p className="cap-create-guest-author-error" role="alert">
+						<p
+							className="cap-create-guest-author-error"
+							role="alert"
+						>
 							{ createError }
 						</p>
 					) }
