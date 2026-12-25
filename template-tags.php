@@ -31,8 +31,7 @@ function get_coauthors( $post_id = 0 ) { // phpcs:ignore WordPress.NamingConvent
 		$coauthor_terms = cap_get_coauthor_terms_for_post( $post_id );
 		if ( is_array( $coauthor_terms ) && ! empty( $coauthor_terms ) ) {
 			foreach ( $coauthor_terms as $coauthor ) {
-				$coauthor_slug = preg_replace( '#^cap\-#', '', $coauthor->slug );
-				$post_author   = $coauthors_plus->get_coauthor_by( 'user_nicename', $coauthor_slug );
+				$post_author = $coauthors_plus->get_coauthor_by_term( $coauthor );
 				// In case the user has been deleted while plugin was deactivated
 				if ( ! empty( $post_author ) ) {
 					$coauthors[] = $post_author;
@@ -77,6 +76,10 @@ function is_coauthor_for_post( $user, $post_id = 0 ) { // phpcs:ignore WordPress
 	}
 
 	$coauthors = get_coauthors( $post_id );
+
+	// A user only counts as a guest author through its linked account.
+	$is_user = is_numeric( $user ) || $user instanceof WP_User;
+
 	if ( is_numeric( $user ) ) {
 		$user = get_userdata( $user );
 		if ( isset( $user->user_login ) ) {
@@ -91,8 +94,10 @@ function is_coauthor_for_post( $user, $post_id = 0 ) { // phpcs:ignore WordPress
 	}
 
 	foreach ( $coauthors as $coauthor ) {
-		if ( ( isset( $coauthor->user_login ) && $user == $coauthor->user_login )
-			|| ( isset( $coauthor->linked_account ) && $user == $coauthor->linked_account ) ) {
+		$is_guest_author = isset( $coauthor->type ) && 'guest-author' === $coauthor->type;
+
+		if ( ( ! ( $is_user && $is_guest_author ) && isset( $coauthor->user_login ) && $user === $coauthor->user_login )
+			|| ( isset( $coauthor->linked_account ) && $user === $coauthor->linked_account ) ) {
 			return true;
 		}
 	}
@@ -269,16 +274,26 @@ function coauthors_posts_links_single( $author ) {
 	}
 
 	/*
-	 * When template tags are auto-applied, filter_the_author() replaces the name
-	 * with the whole co-author list, so take it off while this link is built.
+	 * CAP's own the_author filters replace whatever name they are given: the
+	 * template filter with the whole co-author list when template tags are
+	 * auto-applied, and the feed filter with the first co-author's name in feeds.
+	 * Take them off while this link is built so it carries this co-author's name.
 	 *
 	 * @see https://github.com/Automattic/Co-Authors-Plus/issues/279
 	 */
-	global $coauthors_plus_template_filters;
-	$the_author_filter = array( $coauthors_plus_template_filters, 'filter_the_author' );
-	$priority          = $coauthors_plus_template_filters instanceof CoAuthors_Template_Filters ? has_filter( 'the_author', $the_author_filter ) : false;
-	if ( false !== $priority ) {
-		remove_filter( 'the_author', $the_author_filter, $priority );
+	global $coauthors_plus_template_filters, $coauthors_plus_feed_filters;
+	$unhooked = array();
+	foreach (
+		array(
+			array( $coauthors_plus_template_filters, 'filter_the_author' ),
+			array( $coauthors_plus_feed_filters, 'filter_the_author_rss' ),
+		) as $the_author_filter
+	) {
+		$priority = is_object( $the_author_filter[0] ) ? has_filter( 'the_author', $the_author_filter ) : false;
+		if ( false !== $priority ) {
+			remove_filter( 'the_author', $the_author_filter, $priority );
+			$unhooked[] = array( $the_author_filter, $priority );
+		}
 	}
 
 	$display_name = apply_filters( 'the_author', $author->display_name ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Core hook, applied as get_the_author() does.
@@ -294,7 +309,7 @@ function coauthors_posts_links_single( $author ) {
 	);
 	$args         = apply_filters( 'coauthors_posts_link', $args, $author );
 
-	if ( false !== $priority ) {
+	foreach ( $unhooked as list( $the_author_filter, $priority ) ) {
 		add_filter( 'the_author', $the_author_filter, $priority );
 	}
 
@@ -711,10 +726,10 @@ function coauthors_wp_list_authors( $args = array() ) {
 			$return .= '<li>';
 		}
 		if ( 0 === $author->post_count ) {
-			$link = $name;
+			$link = esc_html( $name );
 		} else {
 			/* translators: %s: author display name */
-			$link = '<a href="' . get_author_posts_url( $author->ID, $author->user_nicename ) . '" title="' . esc_attr( sprintf( __( 'Posts by %s', 'co-authors-plus' ), $name ) ) . '">' . esc_html( $name ) . '</a>';
+			$link = '<a href="' . esc_url( get_author_posts_url( $author->ID, $author->user_nicename ) ) . '" title="' . esc_attr( sprintf( __( 'Posts by %s', 'co-authors-plus' ), $name ) ) . '">' . esc_html( $name ) . '</a>';
 
 			if ( ( ! empty( $args['feed_image'] ) ) || ( ! empty( $args['feed'] ) ) ) {
 				$link .= ' ';

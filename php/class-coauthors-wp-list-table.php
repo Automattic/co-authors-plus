@@ -207,7 +207,7 @@ class CoAuthors_WP_List_Table extends WP_List_Table {
 		switch ( $column_name ) {
 			case 'first_name':
 			case 'last_name':
-				return $item->$column_name;
+				return esc_html( $item->$column_name );
 			case 'user_email':
 				return '<a href="' . esc_url( 'mailto:' . $item->user_email ) . '">' . esc_html( $item->user_email ) . '</a>';
 
@@ -261,9 +261,9 @@ class CoAuthors_WP_List_Table extends WP_List_Table {
 			$account = get_user_by( 'login', $item->linked_account );
 			if ( $account ) {
 				if ( current_user_can( 'edit_users' ) ) {
-					return '<a href="' . admin_url( 'user-edit.php?user_id=' . $account->ID ) . '">' . esc_html( $item->linked_account ) . '</a>';
+					return '<a href="' . esc_url( admin_url( 'user-edit.php?user_id=' . $account->ID ) ) . '">' . esc_html( $item->linked_account ) . '</a>';
 				}
-				return $item->linked_account;
+				return esc_html( $item->linked_account );
 			}
 		}
 		return '';

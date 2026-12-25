@@ -51,6 +51,23 @@ class Author_Terms_Controller extends WP_REST_Terms_Controller {
 	}
 
 	/**
+	 * Author terms are created by the plugin, never through this route.
+	 *
+	 * Core checks `assign_terms` for non-hierarchical taxonomies here, which
+	 * every user who can set authors has.
+	 *
+	 * @param WP_REST_Request $request Full details about the request.
+	 * @return WP_Error
+	 */
+	public function create_item_permissions_check( $request ) {
+		return new WP_Error(
+			'rest_cannot_create',
+			__( 'Sorry, you are not allowed to create co-authors.', 'co-authors-plus' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
+	}
+
+	/**
 	 * Error returned to users who cannot read author terms.
 	 *
 	 * @return WP_Error

@@ -194,7 +194,7 @@ class GetGuestAuthorByTest extends TestCase {
 
 		$guest_author_obj = $coauthors_plus->guest_authors;
 
-		$cache_key = 'all-linked-accounts';
+		$cache_key = 'all-linked-accounts-v2';
 
 		// Checks when guest author does not exist in cache.
 		$this->assertFalse( wp_cache_get( $cache_key, $guest_author_obj::$cache_group ) );

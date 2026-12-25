@@ -28,11 +28,12 @@ class BulkEditTest extends TestCase {
 	/**
 	 * @param int[]    $post_ids  Posts selected in the list table.
 	 * @param string[] $coauthors Co-author slugs entered in the Bulk Edit form.
+	 * @param string   $post_type Post type sent with the form.
 	 */
-	private function bulk_edit( array $post_ids, array $coauthors ): array {
+	private function bulk_edit( array $post_ids, array $coauthors, string $post_type = 'post' ): array {
 		return bulk_edit_posts(
 			array(
-				'post_type' => 'post',
+				'post_type' => $post_type,
 				'_status'   => '-1',
 				'post'      => $post_ids,
 				'coauthors' => $coauthors,
@@ -82,5 +83,28 @@ class BulkEditTest extends TestCase {
 		$this->assertSame( array( $locked_post->ID ), $result['locked'] );
 		$this->assertPostHasCoAuthors( $open_post->ID, array( $editor ) );
 		$this->assertPostHasCoAuthors( $locked_post->ID, array( $author ) );
+	}
+
+	/**
+	 * Core's bulk edit takes the post type from the form, not from each post.
+	 *
+	 * @covers ::action_bulk_edit_update_coauthors
+	 */
+	public function test_bulk_edit_checks_each_posts_own_type(): void {
+		$this->create_editor( 'other' );
+		$user  = $this->create_author( 'page_editor' );
+		foreach ( array( 'edit_pages', 'edit_others_pages', 'edit_published_pages' ) as $cap ) {
+			$user->add_cap( $cap );
+		}
+		$post = $this->create_post( $user );
+		wp_set_current_user( $user->ID );
+
+		$this->assertFalse( $this->_cap->current_user_can_set_authors( 'post' ) );
+
+		$result = $this->bulk_edit( array( $post->ID ), array( 'other' ), 'page' );
+
+		$this->assertSame( array( $post->ID ), $result['updated'] );
+		$this->assertPostHasCoAuthors( $post->ID, array( $user ) );
+		$this->assertSame( $user->ID, (int) get_post( $post->ID )->post_author );
 	}
 }
