@@ -20,7 +20,7 @@ import { useSelect, useDispatch } from '@wordpress/data';
  * External dependencies
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, act } from '@testing-library/react';
+import { fireEvent, render, act, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -66,19 +66,49 @@ vi.mock( '../hooks/use-coauthor-details', () => ( {
  * Capture the props handed to ComboboxControl so a test can drive the search
  * the way a user typing into the field would, without a real DOM widget.
  */
-let comboboxProps;
+let mockComboboxProps;
+let mockButtonProps = [];
+let mockModalProps;
+let mockTextControlProps = [];
 vi.mock( '@wordpress/components', () => ( {
 	ComboboxControl: ( props ) => {
-		comboboxProps = props;
+		mockComboboxProps = props;
 		return null;
 	},
 	Spinner: () => null,
+	Button: ( props ) => {
+		mockButtonProps.push( props );
+		return <button { ...props }>{ props.children }</button>;
+	},
+	Modal: ( props ) => {
+		mockModalProps = props;
+		return <div role="dialog">{ props.children }</div>;
+	},
+	TextControl: ( props ) => {
+		mockTextControlProps.push( props );
+		return (
+			<div>
+				<label htmlFor={ props.label }>{ props.label }</label>
+				<input
+					id={ props.label }
+					aria-label={ props.label }
+					value={ props.value }
+					onChange={ ( event ) =>
+						props.onChange( event.target.value )
+					}
+				/>
+			</div>
+		);
+	},
 } ) );
 
 describe( 'CoAuthors author search', () => {
 	beforeEach( () => {
 		vi.useFakeTimers();
-		comboboxProps = undefined;
+		mockComboboxProps = undefined;
+		mockButtonProps = [];
+		mockModalProps = undefined;
+		mockTextControlProps = [];
 		selectionProps = undefined;
 
 		apiFetch.mockResolvedValue( [] );
@@ -115,7 +145,7 @@ describe( 'CoAuthors author search', () => {
 		await renderPanel();
 
 		act( () => {
-			comboboxProps.onFilterValueChange( 'ada' );
+			mockComboboxProps.onFilterValueChange( 'ada' );
 		} );
 
 		await act( async () => {
@@ -134,7 +164,7 @@ describe( 'CoAuthors author search', () => {
 
 		// The user types a query, queuing the debounced search.
 		act( () => {
-			comboboxProps.onFilterValueChange( 'ada' );
+			mockComboboxProps.onFilterValueChange( 'ada' );
 		} );
 
 		// A store dispatch re-renders the panel before the timer elapses. This
@@ -167,14 +197,14 @@ describe( 'CoAuthors author search', () => {
 		] );
 
 		act( () => {
-			comboboxProps.onFilterValueChange( 'ada' );
+			mockComboboxProps.onFilterValueChange( 'ada' );
 		} );
 
 		await act( async () => {
 			vi.advanceTimersByTime( 500 );
 		} );
 
-		expect( comboboxProps.options ).toStrictEqual( [
+		expect( mockComboboxProps.options ).toStrictEqual( [
 			{
 				id: 5,
 				termId: 42,
@@ -203,26 +233,118 @@ describe( 'CoAuthors author search', () => {
 		] );
 
 		act( () => {
-			comboboxProps.onFilterValueChange( 'ada' );
+			mockComboboxProps.onFilterValueChange( 'ada' );
 		} );
 
 		await act( async () => {
 			vi.advanceTimersByTime( 500 );
 		} );
 
-		expect( comboboxProps.options ).not.toHaveLength( 0 );
+		expect( mockComboboxProps.options ).not.toHaveLength( 0 );
 
 		apiFetch.mockResolvedValue( [] );
 
 		act( () => {
-			comboboxProps.onFilterValueChange( 'nobody' );
+			mockComboboxProps.onFilterValueChange( 'nobody' );
 		} );
 
 		await act( async () => {
 			vi.advanceTimersByTime( 500 );
 		} );
 
-		expect( comboboxProps.options ).toStrictEqual( [] );
+		expect( mockComboboxProps.options ).toStrictEqual( [] );
+	} );
+
+	it( 'opens the create modal with the last search query', async () => {
+		await renderPanel();
+
+		act( () => {
+			mockComboboxProps.onFilterValueChange( 'new guest' );
+		} );
+
+		await act( async () => {
+			vi.advanceTimersByTime( 500 );
+		} );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: '+ Create new guest author' } )
+		);
+
+		expect( mockModalProps ).toBeDefined();
+		expect( screen.getByLabelText( 'Display name' ).value ).toBe(
+			'new guest'
+		);
+	} );
+
+	it( 'disables Create until a name is entered', async () => {
+		await renderPanel();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: '+ Create new guest author' } )
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: 'Create' } ).disabled
+		).toBe( true );
+
+		fireEvent.change( screen.getByLabelText( 'Display name' ), {
+			target: { value: 'New Guest' },
+		} );
+
+		expect(
+			screen.getByRole( 'button', { name: 'Create' } ).disabled
+		).toBe( false );
+	} );
+
+	it( 'creates a guest author and closes the modal', async () => {
+		await renderPanel();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: '+ Create new guest author' } )
+		);
+
+		apiFetch.mockResolvedValueOnce( {
+			id: 42,
+			termId: 42,
+			displayName: 'New Guest',
+			userNicename: 'new-guest',
+			email: '',
+			userType: 'guest-author',
+		} );
+
+		fireEvent.change( screen.getByLabelText( 'Display name' ), {
+			target: { value: 'New Guest' },
+		} );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Create' } ) );
+		} );
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/coauthors/v1/guest-authors',
+			method: 'POST',
+			data: { display_name: 'New Guest', user_email: '' },
+		} );
+		expect( screen.queryByRole( 'dialog' ) ).toBeNull();
+	} );
+
+	it( 'shows a create error and keeps the modal open', async () => {
+		await renderPanel();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: '+ Create new guest author' } )
+		);
+		fireEvent.change( screen.getByLabelText( 'Display name' ), {
+			target: { value: 'Existing Guest' },
+		} );
+		apiFetch.mockRejectedValueOnce( {
+			message: 'That login already exists.',
+		} );
+
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Create' } ) );
+		} );
+
+		expect( screen.getByRole( 'alert' ).textContent ).toBe(
+			'That login already exists.'
+		);
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeNull();
 	} );
 } );
 
@@ -274,7 +396,7 @@ describe( 'CoAuthors search request', () => {
 		await act( async () => {} );
 
 		act( () => {
-			comboboxProps.onFilterValueChange( 'R&D = 100% #1 山田' );
+			mockComboboxProps.onFilterValueChange( 'R&D = 100% #1 山田' );
 		} );
 		await act( async () => {
 			vi.advanceTimersByTime( 500 );
