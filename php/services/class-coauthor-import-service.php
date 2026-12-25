@@ -122,7 +122,7 @@ class Coauthor_Import_Service {
 		$post_refs = isset( $entry['post_refs'] ) ? (array) $entry['post_refs'] : array();
 
 		foreach ( $post_refs as $ref ) {
-			$this->link( (array) $ref, $guest_author, $dry_run, $summary );
+			$this->link( (array) $ref, $guest_author, $dry_run, $skip_create, $summary );
 		}
 	}
 
@@ -158,10 +158,13 @@ class Coauthor_Import_Service {
 	 * @param array<string, mixed> $ref          One post_refs element.
 	 * @param object|false         $guest_author Resolved guest author, if any.
 	 * @param bool                 $dry_run      Whether to write anything.
+	 * @param bool                 $skip_create  Whether missing profiles are left uncreated.
 	 * @param array<string, mixed> $summary      Running summary, by reference.
 	 * @return void
 	 */
-	private function link( array $ref, $guest_author, bool $dry_run, array &$summary ): void {
+	private function link( array $ref, $guest_author, bool $dry_run, bool $skip_create, array &$summary ): void {
+		global $coauthors_plus;
+
 		$slug = (string) ( $ref['post_slug'] ?? '' );
 
 		if ( '' === $slug ) {
@@ -170,15 +173,40 @@ class Coauthor_Import_Service {
 		}
 
 		$post_type = (string) ( $ref['post_type'] ?? 'post' );
-		$post_id   = $this->find_post( $slug, $post_type );
 
-		if ( ! $post_id ) {
+		if ( ! in_array( $post_type, $coauthors_plus->supported_post_types(), true ) ) {
+			$summary['warnings'][] = sprintf( 'Skipped "%s": Co-Authors Plus is not enabled for the post type "%s".', $slug, $post_type );
+			return;
+		}
+
+		$post_ids = $this->find_posts( $slug, $post_type );
+
+		if ( ! $post_ids ) {
 			++$summary['posts_not_found'];
 			$summary['warnings'][] = sprintf( 'No %s found with slug "%s".', $post_type, $slug );
 			return;
 		}
 
-		if ( $dry_run ) {
+		// Slugs are not always unique: drafts can share one, and so can pages
+		// under different parents. Then the reference does not say which
+		// post it was recorded for.
+		if ( count( $post_ids ) > 1 ) {
+			$summary['warnings'][] = sprintf(
+				'Skipped "%s": more than one post has that slug, including IDs %d and %d.',
+				$slug,
+				$post_ids[0],
+				$post_ids[1]
+			);
+			return;
+		}
+
+		$post_id = $post_ids[0];
+
+		// A dry run counts only what a real run would change, so the preview
+		// and the run it previews report the same numbers.
+		if ( $dry_run && ! $guest_author && ! $skip_create ) {
+			// The profile would be created first, so it is assumed not to be
+			// on the post yet.
 			++$summary['posts_linked'];
 			return;
 		}
@@ -188,6 +216,13 @@ class Coauthor_Import_Service {
 				'No profile to link to "%s"; run without --skip-create to create it.',
 				$slug
 			);
+			return;
+		}
+
+		if ( $dry_run ) {
+			if ( ! in_array( (string) $guest_author->user_nicename, $this->assignments->nicenames_for_post( $post_id ), true ) ) {
+				++$summary['posts_linked'];
+			}
 			return;
 		}
 
@@ -203,29 +238,25 @@ class Coauthor_Import_Service {
 	}
 
 	/**
-	 * Resolve a post by slug and post type.
+	 * Find posts by slug and post type.
 	 *
 	 * @param string $slug      Post slug.
 	 * @param string $post_type Post type.
-	 * @return int|null Post ID, or null when absent.
+	 * @return int[] Up to two post IDs, enough to tell whether the slug is ambiguous.
 	 */
-	private function find_post( string $slug, string $post_type ): ?int {
-		$posts = get_posts(
+	private function find_posts( string $slug, string $post_type ): array {
+		$post_ids = get_posts(
 			array(
 				'name'             => $slug,
 				'post_type'        => $post_type,
 				'post_status'      => 'any',
-				'posts_per_page'   => 1,
+				'posts_per_page'   => 2,
 				'fields'           => 'ids',
 				'no_found_rows'    => true,
 				'suppress_filters' => false,
 			)
 		);
 
-		if ( empty( $posts ) ) {
-			return null;
-		}
-
-		return (int) $posts[0];
+		return array_map( 'intval', $post_ids );
 	}
 }

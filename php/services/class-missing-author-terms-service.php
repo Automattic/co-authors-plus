@@ -218,7 +218,7 @@ class Missing_Author_Terms_Service {
 		] = array_values( $this->get_sql_for_posts_with_missing_terms( $post_types, $post_statuses, $specific_post_ids, $above_post_id, $below_post_id ) );
 
 		if ( $batched ) {
-			$sql .= " LIMIT $records_per_batch";
+			$sql .= ' LIMIT ' . $records_per_batch;
 		}
 
 		// phpcs:disable -- Query is properly prepared

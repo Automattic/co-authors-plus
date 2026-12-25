@@ -77,13 +77,15 @@ class Create_Author_Terms_For_Posts_Command {
 	 * ## OPTIONS
 	 *
 	 * [--post-types=<post-types>]
-	 * : Comma-separated post types to cover. Defaults to post.
+	 * : Comma-separated post types to cover, each enabled for Co-Authors Plus.
+	 * Defaults to post.
 	 *
 	 * [--post-statuses=<post-statuses>]
 	 * : Comma-separated post statuses to cover. Defaults to publish.
 	 *
 	 * [--records-per-batch=<number>]
-	 * : How many posts to handle per batch. Defaults to 250.
+	 * : How many posts to handle per batch, as a positive integer.
+	 * Defaults to 250.
 	 *
 	 * [--unbatched]
 	 * : Handle every matching post in one pass.
@@ -116,12 +118,12 @@ class Create_Author_Terms_For_Posts_Command {
 		$post_types        = isset( $assoc_args['post-types'] ) ? explode( ',', $assoc_args['post-types'] ) : array( 'post' );
 		$post_statuses     = isset( $assoc_args['post-statuses'] ) ? explode( ',', $assoc_args['post-statuses'] ) : array( 'publish' );
 		$batched           = ! isset( $assoc_args['unbatched'] );
+		$records_per_batch = $assoc_args['records-per-batch'] ?? 250;
 		$specific_post_ids = isset( $assoc_args['specific-post-ids'] ) ? explode( ',', $assoc_args['specific-post-ids'] ) : array();
 
 		// WP-CLI hands every argument over as a string. The service takes these as
 		// ints, and both files declare strict_types, so the conversion has to
 		// happen here rather than being left to PHP.
-		$records_per_batch = isset( $assoc_args['records-per-batch'] ) ? (int) $assoc_args['records-per-batch'] : 250;
 		$above_post_id     = isset( $assoc_args['above-post-id'] ) ? (int) $assoc_args['above-post-id'] : null;
 		$below_post_id     = isset( $assoc_args['below-post-id'] ) ? (int) $assoc_args['below-post-id'] : null;
 
@@ -137,9 +139,31 @@ class Create_Author_Terms_For_Posts_Command {
 			WP_CLI::warning( '--above-post-id and --below-post-id are ignored when --specific-post-ids is given.' );
 		}
 
+		// Interpolated into the SQL LIMIT, so a non-numeric value used to surface as
+		// a database error rather than a message about the flag.
+		$records_per_batch = filter_var( $records_per_batch, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) );
+		if ( false === $records_per_batch ) {
+			WP_CLI::error( '--records-per-batch must be a positive integer.' );
+		}
+
 		global $wpdb;
 
 		$coauthors_plus = $this->coauthors_plus;
+
+		// Rejected as a whole, before any write: a typo used to match nothing and
+		// report success, and a real but unsupported type (attachment, revision)
+		// would have had author terms written to it.
+		$supported_post_types   = $coauthors_plus->supported_post_types();
+		$unsupported_post_types = array_diff( $post_types, $supported_post_types );
+		if ( ! empty( $unsupported_post_types ) ) {
+			WP_CLI::error(
+				sprintf(
+					'--post-types must only include post types Co-Authors Plus is enabled for (%s). Not enabled: %s.',
+					implode( ', ', $supported_post_types ),
+					implode( ', ', $unsupported_post_types )
+				)
+			);
+		}
 
 		$count_of_posts_with_missing_author_terms = $this->missing_terms->count(
 			$post_types,
