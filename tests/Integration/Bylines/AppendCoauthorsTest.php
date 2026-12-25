@@ -263,7 +263,7 @@ class AppendCoauthorsTest extends TestCase {
 		$post_author = $this->get_post_author( $post_id );
 		restore_current_blog();
 
-		$this->assertSame( array( 'cap-john-smith', 'cap-added' ), $byline );
+		$this->assertSame( array( 'cap-added', 'cap-john-smith' ), $byline );
 		$this->assertSame( $this->added->ID, $post_author );
 	}
 
