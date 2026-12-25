@@ -105,7 +105,7 @@ import { _n, sprintf } from '@wordpress/i18n';
 											Math.round(
 												( offset / total ) * 100
 											)
-									  )
+										)
 									: 100;
 							progressBar.value = value;
 						}
