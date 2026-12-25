@@ -320,7 +320,7 @@ Writes the site's guest authors, and the posts each is assigned to, to a JSON fi
 wp co-authors-plus export-coauthors --file=<path> [--post-types=<post-types>]
 ```
 
-- `--file`: where to write the file. Required. An existing file is replaced. Keep it outside the web root, because it holds guest author email addresses and the slugs of unpublished posts, and delete it once you have imported it. Only the user who ran the command can read the file. If the file ends up inside the web root, the command warns you and prints the command to delete it.
+- `--file`: where to write the file. Required. The command rejects paths inside known web roots and replaces any existing file at the destination. It writes the export with owner-only permissions (`0600`). The file contains guest author email addresses and the slugs of unpublished posts; store it in a directory your web server does not serve, and delete it after importing.
 - `--post-types`: comma-separated post types to record assignments for. Defaults to the post types Co-Authors Plus is enabled for.
 
 Each post is recorded by its slug and post type, with the guest author's position in the byline, rather than by post ID. That keeps the file valid after a WordPress export and import has renumbered the posts. Posts in any status except trash are included.
@@ -341,9 +341,9 @@ wp co-authors-plus import-coauthors --file=<path> [--dry-run] [--skip-create]
 - `--dry-run`: report what would happen without writing anything.
 - `--skip-create`: don't create missing profiles; only link existing ones to posts. Use this when the guest author profiles came across in a WordPress import already.
 
-Guest authors are matched by login. Posts are matched by slug and post type, in any status. Each guest author is added to the byline at its recorded position, alongside any co-authors the post already has. A post that already has the guest author is left alone, so an interrupted import can be run again.
+Guest authors are matched by login. Posts are matched by slug and post type, in any status except trash. If more than one post has the same slug and post type, none of them is changed, because the file doesn't say which one it recorded. Post types that Co-Authors Plus isn't enabled for are skipped. Each guest author is added to the byline at its recorded position, alongside any co-authors the post already has. A post that already has the guest author is left alone, so an interrupted import can be run again.
 
-The command warns when the file came from a different version of the plugin, and for each post it couldn't find. These are warnings, not errors, and the command exits with 0. The dry run makes the same checks as a real run, so it counts only the posts a real run would add a guest author to.
+The command warns when the file came from a different version of the plugin, and for each post it couldn't find or skipped. These are warnings, not errors, and the command exits with 0. The dry run makes the same checks as a real run, so it counts only the posts a real run would add a guest author to.
 
 ## Multisite
 

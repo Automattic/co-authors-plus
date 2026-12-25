@@ -86,11 +86,11 @@ Two filters emit a `_deprecated_hook` notice when they're used while a post is s
 - `coauthors_post_get_coauthor_by_field`
 - `coauthors_post_list_pluck_field`
 
-They still fire, and their return values are still used. Outside REST saves (the classic editor, WP-CLI, and calls to `add_coauthors()` from PHP) they aren't deprecated and work as before.
+They still fire. Outside REST saves (the classic editor, WP-CLI, and calls to `add_coauthors()` from PHP) they aren't deprecated. See [Filters](./filters.md#coauthors_post_get_coauthor_by_field) for where a returned field is used.
 
 There's no direct replacement, because on a REST save there's nothing useful for them to change:
 
-- `coauthors_post_get_coauthor_by_field` chooses the field used to look up each co-author. A REST save passes the post's author term slugs, which are looked up by `user_nicename`, so returning a different field can only stop them matching.
+- `coauthors_post_get_coauthor_by_field` chooses the field used to look up each co-author. A REST save passes the post's author terms, so there's nothing to look up and the returned field isn't used.
 - `coauthors_post_list_pluck_field` only runs when co-authors are added to a post's existing ones. A REST save replaces the co-authors instead, so the filter doesn't run there at all.
 
 If you used either filter to react to a post's co-authors changing, use the core `set_object_terms` action on the `author` taxonomy instead. It runs on every save path:

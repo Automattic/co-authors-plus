@@ -31,8 +31,21 @@ class FeedFiltersTest extends TestCase {
 	 */
 	private $publisher;
 
+	/**
+	 * The feed filters instance registered at plugin load.
+	 *
+	 * WP_UnitTestCase restores hooks after each test but not globals, so a test
+	 * that re-registers the feed filters would otherwise leave the global pointing
+	 * at an instance that is no longer hooked.
+	 *
+	 * @var CoAuthors_Feed_Filters|null
+	 */
+	private $original_feed_filters;
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_feed_filters = $GLOBALS['coauthors_plus_feed_filters'] ?? null;
 
 		$this->publisher = $this->factory()->user->create_and_get(
 			array(
@@ -42,6 +55,12 @@ class FeedFiltersTest extends TestCase {
 				'user_url'     => 'https://publisher.example',
 			)
 		);
+	}
+
+	public function tear_down() {
+		$GLOBALS['coauthors_plus_feed_filters'] = $this->original_feed_filters;
+
+		parent::tear_down();
 	}
 
 	/**

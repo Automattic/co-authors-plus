@@ -138,36 +138,131 @@ class Export_Coauthors_Command {
 				$file
 			)
 		);
-
-		$this->warn_if_in_web_root( $file );
 	}
 
 	/**
-	 * Warn if the export landed where the web server may serve it.
+	 * Reject export directories under known web roots before creating a file.
 	 *
-	 * The paths are resolved first, so a relative --file and a symlinked uploads
-	 * directory are both caught.
-	 *
-	 * @param string $file Path the export was written to.
-	 * @return void
+	 * @param string $parent    Parent path given to the command.
+	 * @param string $directory Resolved parent directory.
+	 * @return bool
 	 */
-	private function warn_if_in_web_root( string $file ): void {
-		$path = wp_normalize_path( (string) realpath( $file ) );
+	private function is_in_web_root( string $parent, string $directory ): bool {
+		$roots    = array( ABSPATH, WP_CONTENT_DIR, wp_get_upload_dir()['basedir'], getenv( 'DOCUMENT_ROOT' ) );
+		$prefixes = array();
 
-		foreach ( array( ABSPATH, WP_CONTENT_DIR, wp_upload_dir( null, false )['basedir'] ) as $root ) {
-			$root = realpath( $root );
+		foreach ( $roots as $root ) {
+			if ( ! $root ) {
+				continue;
+			}
 
-			if ( false !== $root && 0 === strpos( $path, trailingslashit( wp_normalize_path( $root ) ) ) ) {
-				WP_CLI::warning(
-					sprintf(
-						'%s is inside the web root, so anyone may be able to download it. Move it somewhere private, or delete it with: %s',
-						$path,
-						Utils\esc_cmd( 'rm %s', $path )
-					)
-				);
-				return;
+			$resolved = realpath( $root );
+
+			if ( false !== $resolved ) {
+				$prefixes[] = $this->directory_prefix( $resolved );
+			} elseif ( ABSPATH === $root || file_exists( $root ) || is_link( rtrim( $root, '/\\' ) ) ) {
+				WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
 			}
 		}
+
+		$paths = array( $this->directory_prefix( $directory ) );
+		$links = array();
+		$this->collect_symlink_locations( $parent, $links, array() );
+
+		do {
+			$added = false;
+			foreach ( $links as $link ) {
+				foreach ( $paths as $path ) {
+					if ( 0 === strpos( $path, $link['target'] ) && ! in_array( $link['location'], $paths, true ) ) {
+						$paths[] = $link['location'];
+						$added   = true;
+					}
+				}
+			}
+		} while ( $added );
+
+		foreach ( $paths as $path ) {
+			foreach ( $prefixes as $prefix ) {
+				if ( 0 === strpos( $path, $prefix ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Collect symlink targets and their containing directories.
+	 *
+	 * @param string             $parent Path to walk backward through.
+	 * @param array              $links Symlink targets and containing directories.
+	 * @param array<string,bool> $active Links currently being expanded.
+	 * @return void
+	 */
+	private function collect_symlink_locations( string $parent, array &$links, array $active ): void {
+		$separators = '\\' === DIRECTORY_SEPARATOR ? '/\\' : '/';
+		$parent     = rtrim( $parent, $separators );
+
+		while ( ( $ancestor = dirname( $parent ) ) !== $parent ) {
+			$name = basename( $parent );
+
+			// PHP 8.6 can report a symlink at a dot component, even though readlink() cannot read it.
+			if ( '.' !== $name && '..' !== $name && is_link( $parent ) ) {
+				$target     = realpath( $parent );
+				$location   = realpath( $ancestor );
+				$raw_target = readlink( $parent );
+
+				if ( false === $target || false === $location || false === $raw_target ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				$location_prefix = $this->directory_prefix( $location );
+				$link            = $this->directory_prefix( $location_prefix . $name );
+
+				if ( isset( $active[ $link ] ) ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				if ( '\\' === DIRECTORY_SEPARATOR ) {
+					$raw_target = str_replace( '\\', '/', $raw_target );
+				}
+
+				if ( '/' !== $raw_target[0] && ! ( '\\' === DIRECTORY_SEPARATOR && preg_match( '#^[A-Za-z]:/#', $raw_target ) ) ) {
+					$raw_target = rtrim( $location, $separators ) . DIRECTORY_SEPARATOR . $raw_target;
+				}
+
+				if ( realpath( $raw_target ) !== $target ) {
+					WP_CLI::error( __( 'Could not verify that the export path is outside the web root.', 'co-authors-plus' ) );
+				}
+
+				$links[] = array(
+					'target'   => $this->directory_prefix( $target ),
+					'location' => $location_prefix,
+				);
+
+				// Inspect the raw target before realpath() hides any intermediate links.
+				$active[ $link ] = true;
+				$this->collect_symlink_locations( $raw_target, $links, $active );
+				unset( $active[ $link ] );
+			}//end if
+
+			$parent = $ancestor;
+		}//end while
+	}
+
+	/**
+	 * Normalize a resolved directory for a boundary-aware prefix comparison.
+	 *
+	 * @param string $path Resolved directory.
+	 * @return string
+	 */
+	private function directory_prefix( string $path ): string {
+		if ( '\\' === DIRECTORY_SEPARATOR ) {
+			$path = strtolower( str_replace( '\\', '/', $path ) );
+		}
+
+		return rtrim( $path, '/' ) . '/';
 	}
 
 	/**
@@ -194,24 +289,38 @@ class Export_Coauthors_Command {
 	 * @return void
 	 */
 	private function write( string $file, array $export ): void {
+		$parent    = dirname( $file );
+		$directory = realpath( $parent );
+		$name      = basename( $file );
+		/* translators: %s: Export file path. */
+		$error = sprintf( __( 'Could not write to %s. Check the path exists and is writable.', 'co-authors-plus' ), $file );
+
+		if ( false === $directory || ! is_dir( $directory ) || in_array( $name, array( '', '.', '..' ), true ) || substr( $file, -strlen( $name ) ) !== $name ) {
+			WP_CLI::error( $error );
+		}
+
+		if ( $this->is_in_web_root( $parent, $directory ) ) {
+			WP_CLI::error( __( 'The export path is inside the web root. Choose a path outside the web root.', 'co-authors-plus' ) );
+		}
+
 		$json = wp_json_encode( $export, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
 
 		if ( false === $json ) {
 			WP_CLI::error( 'Could not encode the export as JSON.' );
 		}
 
-		// tempnam() creates a file only its owner can read. Moving that into place
-		// means the export never sits under an existing file's mode, and a file or
-		// symlink already at the path is replaced rather than written through.
-		$temp = tempnam( dirname( $file ), 'cap-export-' );
+		$destination = rtrim( $directory, DIRECTORY_SEPARATOR ) . DIRECTORY_SEPARATOR . $name;
+		$temp        = tempnam( $directory, 'cap-export-' );
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.WP.AlternativeFunctions.rename_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename -- Writing a file the operator named, outside the uploads directory.
-		if ( false === $temp || false === file_put_contents( $temp, $json ) || ! rename( $temp, $file ) ) {
+		// Reject tempnam()'s fallback directory. Rename replaces the destination
+		// entry without writing through links or retaining an existing file's mode.
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents, WordPress.WP.AlternativeFunctions.rename_rename, WordPressVIPMinimum.Functions.RestrictedFunctions.file_ops_rename, WordPress.WP.AlternativeFunctions.file_system_operations_chmod, WordPressVIPMinimum.Functions.RestrictedFunctions.chmod_chmod -- Write the operator's export with owner-only permissions.
+		if ( false === $temp || realpath( dirname( $temp ) ) !== $directory || ! chmod( $temp, 0600 ) || strlen( $json ) !== file_put_contents( $temp, $json ) || ! rename( $temp, $destination ) ) {
 			if ( false !== $temp ) {
 				wp_delete_file( $temp );
 			}
 
-			WP_CLI::error( sprintf( 'Could not write to %s. Check the path exists and is writable.', $file ) );
+			WP_CLI::error( $error );
 		}
 	}
 }

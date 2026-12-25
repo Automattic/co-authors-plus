@@ -204,4 +204,58 @@ class DeleteGuestAuthorTest extends TestCase {
 		$this->assertFalse( get_term_by( 'id', $guest_author_term->term_id, $coauthors_plus->coauthor_taxonomy ) );
 		$this->assertNull( get_post( $guest_author_id ) );
 	}
+
+	/**
+	 * Reassigning to a user who has never been a co-author, and so has no
+	 * author term yet, moves the posts to them rather than leaving the
+	 * deleted guest author's term on the posts with nobody behind it.
+	 *
+	 * @dataProvider data_reassign_to_a_user_without_a_term
+	 *
+	 * @param bool $linked Whether the user is the guest author's linked account.
+	 * @covers CoAuthors_Guest_Authors::delete()
+	 */
+	public function test_delete_reassigns_to_a_user_without_an_author_term( bool $linked ): void {
+
+		global $coauthors_plus;
+
+		$guest_author_obj = $coauthors_plus->guest_authors;
+
+		$guest_author_id = $guest_author_obj->create(
+			array(
+				'user_login'   => 'pen-name',
+				'display_name' => 'Pen Name',
+			)
+		);
+		$user            = $this->create_author( 'mapped' );
+		$this->assertFalse( $coauthors_plus->get_author_term( $user ) );
+
+		if ( $linked ) {
+			update_post_meta( $guest_author_id, 'cap-linked_account', $user->user_login );
+			$guest_author_obj->delete_guest_author_cache( $guest_author_id );
+		}
+
+		$post_id = $this->factory()->post->create( array( 'post_author' => $this->admin1->ID ) );
+		$coauthors_plus->add_coauthors( $post_id, array( 'pen-name' ) );
+
+		$response = $guest_author_obj->delete( $guest_author_id, $user->user_login );
+
+		$this->assertTrue( $response );
+		$this->assertNull( get_post( $guest_author_id ) );
+
+		$coauthors = get_coauthors( $post_id );
+		$this->assertCount( 1, $coauthors );
+		$this->assertSame( $user->ID, $coauthors[0]->ID );
+		$this->assertInstanceOf( \WP_User::class, $coauthors[0] );
+	}
+
+	/**
+	 * @return array<string, array{bool}>
+	 */
+	public static function data_reassign_to_a_user_without_a_term(): array {
+		return array(
+			'linked account'  => array( true ),
+			'another co-author' => array( false ),
+		);
+	}
 }
