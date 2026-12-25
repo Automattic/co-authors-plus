@@ -237,7 +237,8 @@ class AppendCoauthorsTest extends TestCase {
 
 		wp_delete_user( $this->first->ID, $this->added->ID );
 
-		$this->assertSame( array( 'cap-john-smith', 'cap-added' ), $this->get_byline( $post_id ) );
+		// The reassign user takes the deleted user's place in the byline.
+		$this->assertSame( array( 'cap-added', 'cap-john-smith' ), $this->get_byline( $post_id ) );
 		$this->assertSame( $this->added->ID, $this->get_post_author( $post_id ) );
 	}
 
@@ -262,7 +263,7 @@ class AppendCoauthorsTest extends TestCase {
 		$post_author = $this->get_post_author( $post_id );
 		restore_current_blog();
 
-		$this->assertSame( array( 'cap-john-smith', 'cap-added' ), $byline );
+		$this->assertSame( array( 'cap-added', 'cap-john-smith' ), $byline );
 		$this->assertSame( $this->added->ID, $post_author );
 	}
 
