@@ -135,7 +135,11 @@ const CoAuthors = () => {
 
 		try {
 			const response = await apiFetch( {
-				path: `/coauthors/v1/search/?q=${ query }&existing_authors=${ existingAuthors }`,
+				path: `/coauthors/v1/search/?q=${ encodeURIComponent(
+					query
+				) }&existing_authors=${ encodeURIComponent(
+					existingAuthors
+				) }`,
 				method: 'GET',
 			} );
 			setDropdownOptions(

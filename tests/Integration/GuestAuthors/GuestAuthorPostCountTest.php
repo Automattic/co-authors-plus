@@ -124,6 +124,47 @@ class GuestAuthorPostCountTest extends TestCase {
 	}
 
 	/**
+	 * A post credited to both identities still counts once after linking.
+	 *
+	 * @see https://github.com/Automattic/co-authors-plus/issues/779
+	 *
+	 * @covers ::get_guest_author_post_count
+	 * @covers ::filter_count_user_posts
+	 */
+	public function test_linking_accounts_after_they_share_a_post_counts_it_once(): void {
+		$editor          = $this->create_editor( 'shared-post-editor' );
+		$guest_author_id = $this->create_guest_author( 'shared-post-guest' );
+		$guest_author    = $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_author_id );
+		$post            = $this->create_post( $editor );
+		$this->_cap->add_coauthors( $post->ID, array( $editor->user_nicename, $guest_author->user_nicename ) );
+
+		$this->assertPostHasCoAuthors( $post->ID, array( $editor, $guest_author ) );
+		$this->assertSame( 1, (int) count_user_posts( $editor->ID ) );
+		$this->assertSame( 1, $this->_cap->get_guest_author_post_count( $guest_author ) );
+
+		wp_set_current_user( $this->factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$original_post    = $_POST;
+		$original_request = $_REQUEST;
+		try {
+			$_POST = array(
+				'guest-author-nonce' => wp_create_nonce( 'guest-author-nonce' ),
+				'cap-display_name'   => $guest_author->display_name,
+				'cap-linked_account' => (string) $editor->ID,
+			);
+			$_REQUEST = $_POST;
+			$this->assertSame( $guest_author_id, wp_update_post( array( 'ID' => $guest_author_id ) ) );
+		} finally {
+			$_POST    = $original_post;
+			$_REQUEST = $original_request;
+		}
+
+		$linked_guest = $this->_cap->guest_authors->get_guest_author_by( 'ID', $guest_author_id );
+		$this->assertSame( $editor->user_login, $linked_guest->linked_account );
+		$this->assertSame( 1, (int) count_user_posts( $editor->ID ) );
+		$this->assertSame( 1, $this->_cap->get_guest_author_post_count( $linked_guest ) );
+	}
+
+	/**
 	 * Checks that an invalid $guest_author argument returns 0 rather than
 	 * emitting a warning.
 	 *

@@ -174,6 +174,24 @@ Feature: One co-author can be swapped with another on their posts
 		cap-writer-two
 		"""
 
+	Scenario: Keep a guest author whose slug starts with cap- when swapping
+		# The other co-authors stay as they are. Looking "cap-ri" up again would
+		# find the user ri.
+		When I run `wp user create author1 author1@example.com --role=author --porcelain`
+		And save STDOUT as {AUTHOR1_ID}
+		And I run `wp user create author2 author2@example.com --role=author --porcelain`
+		And I run `wp user create ri ri@example.com --role=author --porcelain`
+		And I run `wp post create --post_author={AUTHOR1_ID} --post_title="A post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp eval 'global $coauthors_plus; $coauthors_plus->guest_authors->create( array( "display_name" => "Cap Ri", "user_login" => "Cap Ri" ) ); wp_set_object_terms( {POST_ID}, array( "cap-author1", "cap-cap-ri" ), "author" );'`
+		And I run `wp co-authors-plus swap-coauthors --from=author1 --to=author2`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug --orderby=slug`
+		Then STDOUT should be:
+		"""
+		cap-author2
+		cap-cap-ri
+		"""
+
 	Scenario: Preview a swap with --dry-run and change nothing
 		When I run `wp user create author1 author1@example.com --role=author --porcelain`
 		And save STDOUT as {AUTHOR1_ID}

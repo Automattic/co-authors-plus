@@ -163,7 +163,7 @@ class Assign_Coauthors_Command {
 				// Assign the co-author to the post. The byline is written either way; a
 				// false return means only that post_author could not be pointed at a
 				// WordPress user, which is the norm for a guest author with no account.
-				$post_author_synced = $coauthors_plus->add_coauthors( $single_post->ID, array( $coauthor->user_nicename ), $append_coauthors );
+				$post_author_synced = $coauthors_plus->add_coauthors( $single_post->ID, array( $coauthor ), $append_coauthors );
 				WP_CLI::log( $posts_total . ': Post #' . $single_post->ID . ' has been assigned "' . $coauthor->user_login . '" as the author' );
 				$posts_associated++;
 

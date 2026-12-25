@@ -171,6 +171,72 @@ class EndpointsTest extends TestCase {
 	}
 
 	/**
+	 * A nicename taken from a search result can be sent back to leave that author out.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::get_coauthors_search_results
+	 * @covers \CoAuthors\API\Endpoints::_format_author_data
+	 *
+	 * @dataProvider data_encoded_nicenames
+	 *
+	 * @param string $nicename Nicename as stored.
+	 * @param string $type     Kind of co-author to create.
+	 */
+	public function test_search_results_round_trip_encoded_nicename( string $nicename, string $type ): void {
+		global $coauthors_plus;
+
+		if ( 'guest-author' === $type ) {
+			$guest_author_id = $coauthors_plus->guest_authors->create(
+				array(
+					'display_name' => 'Searchable Person',
+					'user_login'   => urldecode( $nicename ),
+				)
+			);
+			$this->assertIsInt( $guest_author_id );
+		} else {
+			// Core strips octets from a nicename it's given, so store it with the filter.
+			add_filter(
+				'pre_user_nicename',
+				static function () use ( $nicename ) {
+					return $nicename;
+				}
+			);
+			$user_id = self::factory()->user->create(
+				array(
+					'role'         => 'author',
+					'display_name' => 'Searchable Person',
+				)
+			);
+			$coauthors_plus->update_author_term( get_userdata( $user_id ) );
+		}
+
+		$request = new \WP_REST_Request( 'GET' );
+		$request->set_url_params( array( 'q' => 'searchable' ) );
+		$results = $this->_api->get_coauthors_search_results( $request )->data;
+
+		$this->assertCount( 1, $results );
+		$this->assertSame( $nicename, $results[0]['userNicename'] );
+
+		$request->set_url_params(
+			array(
+				'q'                => 'searchable',
+				'existing_authors' => 'someone,' . $results[0]['userNicename'],
+			)
+		);
+
+		$this->assertSame( array(), $this->_api->get_coauthors_search_results( $request )->data );
+	}
+
+	public function data_encoded_nicenames(): array {
+		return array(
+			'user, Japanese'         => array( '%e5%b1%b1%e7%94%b0', 'wpuser' ),
+			'user, Arabic'           => array( '%d9%85%d8%ad%d9%85%d8%af', 'wpuser' ),
+			'user, reserved ASCII'   => array( 'q%26a%3d1%2f2%3f3%234%2c5', 'wpuser' ),
+			'guest author, Japanese' => array( '%e5%b1%b1%e7%94%b0', 'guest-author' ),
+			'guest author, Arabic'   => array( '%d9%85%d8%ad%d9%85%d8%af', 'guest-author' ),
+		);
+	}
+
+	/**
 	 * @covers \CoAuthors\API\Endpoints::get_coauthors
 	 */
 	public function test_authors_get_coauthors(): void {
