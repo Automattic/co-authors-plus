@@ -102,7 +102,7 @@ export const removeItem = ( targetItem, itemsArr ) => {
  * @param {string} newAuthorValue
  * @param {Array}  currAuthors
  * @param {Array}  dropDownAuthors
- * @return {Array} Author objects including the new author.
+ * @return {Array} Author objects including the new author, or unchanged if not found.
  */
 export const addItemByValue = (
 	newAuthorValue,
@@ -112,7 +112,7 @@ export const addItemByValue = (
 	const newAuthorObj = dropDownAuthors.find(
 		( item ) => item.value === newAuthorValue
 	);
-	return [ ...currAuthors, newAuthorObj ];
+	return newAuthorObj ? [ ...currAuthors, newAuthorObj ] : currAuthors;
 };
 
 /**
@@ -159,8 +159,8 @@ export const buildCoauthorTermIds = (
  * @param {string} author.id           The author ID.
  * @param {string} author.displayName  Name to display in the UI.
  * @param {string} author.userNicename The unique username.
- * @param {string} author.email        The author's email address.
- * @param {string} author.userType     The entity type, either 'wpuser' or 'guest-user'.
+ * @param {string} author.email        The author's email address. Can be empty when filtered out.
+ * @param {string} author.userType     The entity type, either 'wpuser' or 'guest-author'.
  *
  * @return {Object} The object containing data relevant to the Coauthors component.
  */
@@ -174,7 +174,7 @@ export const formatAuthorData = ( author ) => {
 		termId,
 		label: applyFilters(
 			'coAuthors.formatAuthorData.label',
-			`${ displayName } | ${ email }`,
+			email ? `${ displayName } | ${ email }` : displayName,
 			author
 		),
 		display: displayName,

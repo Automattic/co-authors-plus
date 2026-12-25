@@ -171,6 +171,72 @@ class EndpointsTest extends TestCase {
 	}
 
 	/**
+	 * A nicename taken from a search result can be sent back to leave that author out.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::get_coauthors_search_results
+	 * @covers \CoAuthors\API\Endpoints::_format_author_data
+	 *
+	 * @dataProvider data_encoded_nicenames
+	 *
+	 * @param string $nicename Nicename as stored.
+	 * @param string $type     Kind of co-author to create.
+	 */
+	public function test_search_results_round_trip_encoded_nicename( string $nicename, string $type ): void {
+		global $coauthors_plus;
+
+		if ( 'guest-author' === $type ) {
+			$guest_author_id = $coauthors_plus->guest_authors->create(
+				array(
+					'display_name' => 'Searchable Person',
+					'user_login'   => urldecode( $nicename ),
+				)
+			);
+			$this->assertIsInt( $guest_author_id );
+		} else {
+			// Core strips octets from a nicename it's given, so store it with the filter.
+			add_filter(
+				'pre_user_nicename',
+				static function () use ( $nicename ) {
+					return $nicename;
+				}
+			);
+			$user_id = self::factory()->user->create(
+				array(
+					'role'         => 'author',
+					'display_name' => 'Searchable Person',
+				)
+			);
+			$coauthors_plus->update_author_term( get_userdata( $user_id ) );
+		}
+
+		$request = new \WP_REST_Request( 'GET' );
+		$request->set_url_params( array( 'q' => 'searchable' ) );
+		$results = $this->_api->get_coauthors_search_results( $request )->data;
+
+		$this->assertCount( 1, $results );
+		$this->assertSame( $nicename, $results[0]['userNicename'] );
+
+		$request->set_url_params(
+			array(
+				'q'                => 'searchable',
+				'existing_authors' => 'someone,' . $results[0]['userNicename'],
+			)
+		);
+
+		$this->assertSame( array(), $this->_api->get_coauthors_search_results( $request )->data );
+	}
+
+	public function data_encoded_nicenames(): array {
+		return array(
+			'user, Japanese'         => array( '%e5%b1%b1%e7%94%b0', 'wpuser' ),
+			'user, Arabic'           => array( '%d9%85%d8%ad%d9%85%d8%af', 'wpuser' ),
+			'user, reserved ASCII'   => array( 'q%26a%3d1%2f2%3f3%234%2c5', 'wpuser' ),
+			'guest author, Japanese' => array( '%e5%b1%b1%e7%94%b0', 'guest-author' ),
+			'guest author, Arabic'   => array( '%d9%85%d8%ad%d9%85%d8%af', 'guest-author' ),
+		);
+	}
+
+	/**
 	 * @covers \CoAuthors\API\Endpoints::get_coauthors
 	 */
 	public function test_authors_get_coauthors(): void {
@@ -268,6 +334,67 @@ class EndpointsTest extends TestCase {
 			get_term( $term->term_id, $coauthors_plus->coauthor_taxonomy )->description,
 			'Failed to assert that formatting an author for a GET response leaves the term description untouched.'
 		);
+	}
+
+	/**
+	 * Sites can hide values like the email address from the editor with the
+	 * coauthors_rest_author_data filter.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::_format_author_data
+	 */
+	public function test_format_author_data_filter_can_remove_email(): void {
+		global $coauthors_plus;
+
+		$author = $this->create_author();
+		$coauthors_plus->update_author_term( $author );
+
+		$callback = static function ( $data ) {
+			unset( $data['email'] );
+			return $data;
+		};
+		add_filter( 'coauthors_rest_author_data', $callback );
+		$formatted = $this->_api->_format_author_data( $author );
+		remove_filter( 'coauthors_rest_author_data', $callback );
+
+		$this->assertArrayNotHasKey( 'email', $formatted );
+		$this->assertSame( $author->display_name, $formatted['displayName'] );
+	}
+
+	/**
+	 * The editor needs id, termId and userNicename to save co-authors, so a
+	 * callback can't change or remove them, and a non-array return is ignored.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::_format_author_data
+	 */
+	public function test_format_author_data_filter_keeps_keys_needed_to_save(): void {
+		global $coauthors_plus;
+
+		$author = $this->create_author();
+		$term   = $coauthors_plus->update_author_term( $author );
+
+		$expected = array(
+			'id'           => (string) $author->ID,
+			'termId'       => $term->term_id,
+			'userNicename' => $author->user_nicename,
+		);
+
+		$callback = static function () {
+			return array( 'termId' => 0 );
+		};
+		add_filter( 'coauthors_rest_author_data', $callback );
+		$formatted = $this->_api->_format_author_data( $author );
+		remove_filter( 'coauthors_rest_author_data', $callback );
+
+		foreach ( $expected as $key => $value ) {
+			$this->assertSame( $value, $formatted[ $key ] );
+		}
+		$this->assertArrayNotHasKey( 'email', $formatted );
+
+		add_filter( 'coauthors_rest_author_data', '__return_false' );
+		$formatted = $this->_api->_format_author_data( $author );
+		remove_filter( 'coauthors_rest_author_data', '__return_false' );
+
+		$this->assertSame( $author->user_email, $formatted['email'] );
 	}
 
 	/**
@@ -416,6 +543,214 @@ class EndpointsTest extends TestCase {
 		$role = $this->{"create_$role_name"}();
 		wp_set_current_user( $role->ID );
 		$this->assertEquals( $outcome, $this->_api->can_edit_coauthors() );
+	}
+
+	/**
+	 * Let every user who can publish posts set co-authors, as the
+	 * coauthors_plus_edit_authors filter documentation suggests.
+	 */
+	private function allow_publishers_to_set_authors(): void {
+		add_filter(
+			'coauthors_plus_edit_authors',
+			static function ( $can_set_authors ) {
+				return $can_set_authors || current_user_can( 'publish_posts' );
+			}
+		);
+	}
+
+	/**
+	 * @covers \CoAuthors\API\Endpoints::can_edit_post_coauthors
+	 */
+	public function test_user_who_can_set_authors_cannot_update_coauthors_on_a_post_they_cannot_edit(): void {
+		$this->allow_publishers_to_set_authors();
+		$owner = $this->create_author( 'owner' );
+		$user  = $this->create_author( 'other_author' );
+		$post  = $this->create_post( $owner );
+		wp_set_current_user( $user->ID );
+
+		$request = new \WP_REST_Request( 'POST', '/coauthors/v1/authors/' . $post->ID );
+		$request->set_param( 'new_authors', 'other_author' );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertPostHasCoAuthors( $post->ID, array( $owner ) );
+		$this->assertFalse( current_user_can( 'edit_post', $post->ID ) );
+	}
+
+	/**
+	 * @covers \CoAuthors\API\Endpoints::can_edit_post_coauthors
+	 */
+	public function test_user_who_can_set_authors_can_update_coauthors_on_their_own_post(): void {
+		$this->allow_publishers_to_set_authors();
+		$author = $this->create_author();
+		$other  = $this->create_author( 'other' );
+		$post   = $this->create_post( $author );
+		wp_set_current_user( $author->ID );
+
+		$request = new \WP_REST_Request( 'POST', '/coauthors/v1/authors/' . $post->ID );
+		$request->set_param( 'new_authors', 'author,other' );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertPostHasCoAuthors( $post->ID, array( $author, $other ) );
+	}
+
+	/**
+	 * @covers \CoAuthors\API\Endpoints::can_edit_post_coauthors
+	 */
+	public function test_user_who_can_set_authors_cannot_read_coauthors_of_a_draft_they_cannot_edit(): void {
+		$this->allow_publishers_to_set_authors();
+		$owner = $this->create_author( 'owner' );
+		$draft  = self::factory()->post->create(
+			array(
+				'post_author' => $owner->ID,
+				'post_status' => 'draft',
+			)
+		);
+		$own_draft = self::factory()->post->create(
+			array(
+				'post_author' => $this->create_author( 'other_author' )->ID,
+				'post_status' => 'draft',
+			)
+		);
+		wp_set_current_user( get_post( $own_draft )->post_author );
+
+		$this->assertSame( 403, rest_do_request( new \WP_REST_Request( 'GET', '/coauthors/v1/authors/' . $draft ) )->get_status() );
+		$this->assertSame( 200, rest_do_request( new \WP_REST_Request( 'GET', '/coauthors/v1/authors/' . $own_draft ) )->get_status() );
+	}
+
+	/**
+	 * An Editor has edit_others_posts, but that says nothing about post types
+	 * with their own capability type.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::can_edit_post_coauthors
+	 */
+	public function test_editor_cannot_update_coauthors_on_a_post_type_they_cannot_edit(): void {
+		register_post_type(
+			'cap_restricted',
+			array(
+				'capability_type' => 'cap_restricted',
+				'map_meta_cap'    => true,
+			)
+		);
+		$author = $this->create_author();
+		$post   = self::factory()->post->create(
+			array(
+				'post_author' => $author->ID,
+				'post_type'   => 'cap_restricted',
+			)
+		);
+		$this->_cap->add_coauthors( $post, array( $author->user_nicename ) );
+		wp_set_current_user( $this->create_editor()->ID );
+
+		$request = new \WP_REST_Request( 'POST', '/coauthors/v1/authors/' . $post );
+		$request->set_param( 'new_authors', 'editor' );
+		$response = rest_do_request( $request );
+
+		unregister_post_type( 'cap_restricted' );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertPostHasCoAuthors( $post, array( $author ) );
+	}
+
+	/**
+	 * @covers \CoAuthors\API\Endpoints::can_edit_post_coauthors
+	 */
+	public function test_editor_can_update_coauthors_on_another_users_post(): void {
+		$author = $this->create_author();
+		$editor = $this->create_editor();
+		$post   = $this->create_post( $author );
+		wp_set_current_user( $editor->ID );
+
+		$request = new \WP_REST_Request( 'POST', '/coauthors/v1/authors/' . $post->ID );
+		$request->set_param( 'new_authors', 'author,editor' );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertPostHasCoAuthors( $post->ID, array( $author, $editor ) );
+	}
+
+	/**
+	 * An Editor can use the routes without a post.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::can_edit_coauthors
+	 */
+	public function test_editor_can_use_the_routes_without_a_post(): void {
+		$author = $this->create_author();
+		$this->create_post( $author );
+		wp_set_current_user( $this->create_editor()->ID );
+		$term = $this->_cap->get_author_term( $author );
+
+		$search = new \WP_REST_Request( 'GET', '/coauthors/v1/search' );
+		$search->set_param( 'q', 'auth' );
+		$by_terms = new \WP_REST_Request( 'GET', '/coauthors/v1/authors-by-term-ids' );
+		$by_terms->set_param( 'ids', (string) $term->term_id );
+
+		$this->assertSame( 200, rest_do_request( $search )->get_status() );
+		$this->assertSame( 200, rest_do_request( $by_terms )->get_status() );
+	}
+
+	/**
+	 * A user who can edit others' pages but not others' posts.
+	 */
+	private function create_pages_only_editor(): \WP_User {
+		$user = $this->create_editor( 'pages_only' );
+		$user->add_cap( 'edit_others_posts', false );
+
+		return $user;
+	}
+
+	/**
+	 * Setting co-authors on a post checks that post's type.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::can_edit_post_coauthors
+	 */
+	public function test_pages_only_editor_can_update_coauthors_on_a_page_but_not_a_post(): void {
+		$author = $this->create_author();
+		$page   = self::factory()->post->create(
+			array(
+				'post_author' => $author->ID,
+				'post_type'   => 'page',
+			)
+		);
+		$post   = $this->create_post( $author );
+		$this->_cap->add_coauthors( $page, array( $author->user_nicename ) );
+		wp_set_current_user( $this->create_pages_only_editor()->ID );
+
+		$page_request = new \WP_REST_Request( 'POST', '/coauthors/v1/authors/' . $page );
+		$page_request->set_param( 'new_authors', 'author,pages_only' );
+		$post_request = new \WP_REST_Request( 'POST', '/coauthors/v1/authors/' . $post->ID );
+		$post_request->set_param( 'new_authors', 'author,pages_only' );
+
+		$this->assertSame( 200, rest_do_request( $page_request )->get_status() );
+		$this->assertSame( 403, rest_do_request( $post_request )->get_status() );
+		$this->assertPostHasCoAuthors( $post->ID, array( $author ) );
+	}
+
+	/**
+	 * The routes without a post let in anyone who can set authors on a
+	 * supported post type, so the block editor can search on pages.
+	 *
+	 * @covers \CoAuthors\API\Endpoints::can_edit_coauthors
+	 */
+	public function test_pages_only_editor_can_use_the_routes_without_a_post(): void {
+		wp_set_current_user( $this->create_pages_only_editor()->ID );
+		$this->assertTrue( $this->_api->can_edit_coauthors() );
+
+		$posts_only = static function () {
+			return array( 'post' );
+		};
+		add_filter( 'coauthors_supported_post_types', $posts_only );
+		$this->_cap->supported_post_types = array();
+
+		try {
+			$can_edit_without_pages = $this->_api->can_edit_coauthors();
+		} finally {
+			remove_filter( 'coauthors_supported_post_types', $posts_only );
+			$this->_cap->supported_post_types = array();
+		}
+
+		$this->assertFalse( $can_edit_without_pages, 'Pages are not a supported post type here.' );
 	}
 
 	/**

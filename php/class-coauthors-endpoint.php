@@ -92,7 +92,7 @@ class Endpoints {
 				array(
 					'methods'             => 'GET',
 					'callback'            => array( $this, 'get_coauthors' ),
-					'permission_callback' => array( $this, 'can_edit_coauthors' ),
+					'permission_callback' => array( $this, 'can_edit_post_coauthors' ),
 					'args'                => array(
 						'post_id' => array(
 							'required'          => true,
@@ -130,7 +130,7 @@ class Endpoints {
 				array(
 					'methods'             => 'POST',
 					'callback'            => array( $this, 'update_coauthors' ),
-					'permission_callback' => array( $this, 'can_edit_coauthors' ),
+					'permission_callback' => array( $this, 'can_edit_post_coauthors' ),
 					'args'                => array(
 						'post_id'     => array(
 							'required'          => true,
@@ -229,7 +229,7 @@ class Endpoints {
 				continue;
 			}
 
-			$author = $this->coauthors->get_coauthor_by( 'user_nicename', $term->slug );
+			$author = $this->coauthors->get_coauthor_by_term( $term );
 
 			if ( ! $author ) {
 				continue;
@@ -255,12 +255,35 @@ class Endpoints {
 	}
 
 	/**
-	 * Permissions for updating co-authors.
+	 * Permissions for the routes that are not about a specific post.
+	 *
+	 * The user must be able to set authors on at least one supported post type.
 	 *
 	 * @return bool
 	 */
 	public function can_edit_coauthors(): bool {
-		return $this->coauthors->current_user_can_set_authors();
+		foreach ( $this->coauthors->supported_post_types() as $post_type ) {
+			if ( $this->coauthors->current_user_can_set_authors( $post_type ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Permissions for reading or updating the co-authors of a specific post.
+	 *
+	 * The user must be able to set authors on the post's type and edit the post in the request.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return bool
+	 */
+	public function can_edit_post_coauthors( WP_REST_Request $request ): bool {
+		$post_id = (int) $request->get_param( 'post_id' );
+
+		return current_user_can( 'edit_post', $post_id )
+			&& $this->coauthors->current_user_can_set_authors( get_post_type( $post_id ) );
 	}
 
 	/**
@@ -294,15 +317,44 @@ class Endpoints {
 
 		// Raw values: the REST layer can't know the consumer's output context
 		// (HTML, attribute, JS string...), so escaping is the consumer's job.
-		return array(
+		$data = array(
 			'id'           => (string) $author->ID,
 			'termId'       => (int) $term->term_id,
-			'userNicename' => rawurldecode( $author->user_nicename ),
+			'userNicename' => (string) $author->user_nicename,
 			'login'        => (string) $author->user_login,
 			'email'        => sanitize_email( $author->user_email ),
 			'displayName'  => str_replace( '∣', '|', $author->display_name ),
 			'avatar'       => sanitize_url( get_avatar_url( $author->ID, array( 'user_type' => $user_type ) ) ),
 			'userType'     => (string) $author->type,
+		);
+
+		/**
+		 * Filters the author data the block editor gets for search results and selected co-authors.
+		 *
+		 * Use it to add data, like a job title, that the
+		 * `coAuthors.formatAuthorData.label` JS filter can show in the author
+		 * option. You can also remove values, like the email address. The `id`,
+		 * `termId` and `userNicename` keys can't be changed, because the editor
+		 * needs them to save the co-authors.
+		 *
+		 * @since 4.2.0
+		 *
+		 * @param array  $data   Author data sent to the editor.
+		 * @param object $author The author, a WP_User or guest author object.
+		 */
+		$filtered = apply_filters( 'coauthors_rest_author_data', $data, $author );
+
+		if ( ! is_array( $filtered ) ) {
+			return $data;
+		}
+
+		return array_merge(
+			$filtered,
+			array(
+				'id'           => $data['id'],
+				'termId'       => $data['termId'],
+				'userNicename' => $data['userNicename'],
+			)
 		);
 	}
 

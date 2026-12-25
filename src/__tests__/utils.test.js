@@ -130,12 +130,16 @@ describe( 'Utility - addItemByValue', () => {
 		).toStrictEqual( [ ...selectedAuthors, dropdownOptions[ 1 ] ] );
 	} );
 
-	it( 'should append undefined when the value is not in the dropdown', () => {
-		// Characterisation, not endorsement: an unmatched value has always
-		// appended undefined, which buildCoauthorTermIds() then discards.
+	it( 'should return the existing array when the value is not in the dropdown', () => {
 		expect(
 			addItemByValue( 'nobody', selectedAuthors, dropdownOptions )
-		).toStrictEqual( [ ...selectedAuthors, undefined ] );
+		).toBe( selectedAuthors );
+	} );
+
+	it( 'should return the existing array when the dropdown is empty', () => {
+		expect( addItemByValue( newAuthorValue, selectedAuthors, [] ) ).toBe(
+			selectedAuthors
+		);
 	} );
 } );
 
@@ -290,11 +294,21 @@ describe( 'Utility - formatAuthorData', () => {
 		expect( formatAuthorData( {} ) ).toStrictEqual( {
 			id: undefined,
 			termId: undefined,
-			label: 'undefined | undefined',
+			label: undefined,
 			display: undefined,
 			value: undefined,
 			userType: undefined,
 		} );
+	} );
+
+	it( 'shows only the display name when the email is filtered out', () => {
+		const author = { ...rawAuthors[ 0 ] };
+		delete author.email;
+
+		expect( formatAuthorData( author ).label ).toBe( 'Ruby Bridges' );
+		expect( formatAuthorData( { ...author, email: '' } ).label ).toBe(
+			'Ruby Bridges'
+		);
 	} );
 
 	it( 'lets the coAuthors.formatAuthorData.label filter override the label', () => {

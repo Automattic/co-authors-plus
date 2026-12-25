@@ -9,7 +9,9 @@ declare( strict_types=1 );
 
 namespace Automattic\CoAuthorsPlus\Services;
 
+use CoAuthors\Prefix;
 use CoAuthors_Plus;
+use WP_Term;
 
 /**
  * Reads and writes a post's co-author assignments.
@@ -45,36 +47,47 @@ class Coauthor_Assignment_Service {
 	/**
 	 * Get a post's assigned co-authors, in byline order.
 	 *
-	 * Author term slugs are `cap-{user_nicename}`, and add_coauthors() matches
-	 * on user_nicename by default, so nicenames are what both sides of this
-	 * class speak. Mixing them with user_login values is the mistake this
-	 * naming exists to prevent: the two differ whenever a login contains
-	 * characters sanitize_title() rewrites.
+	 * Use these to check who is on a byline, not to write it back: a term slug
+	 * isn't a nicename, so looking one up can find someone else. Mixing them
+	 * with user_login values is the mistake this naming exists to prevent: the
+	 * two differ whenever a login contains characters sanitize_title() rewrites.
 	 *
 	 * @param int $post_id Post ID.
 	 * @return string[] user_nicename values, in byline order.
 	 */
 	public function nicenames_for_post( int $post_id ): array {
+		return $this->nicenames_for_terms( $this->terms_for_post( $post_id ) );
+	}
+
+	/**
+	 * Get a post's author terms, in byline order.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return WP_Term[]
+	 */
+	private function terms_for_post( int $post_id ): array {
 		$terms = wp_get_object_terms(
 			$post_id,
 			$this->coauthors_plus->coauthor_taxonomy,
 			array( 'orderby' => 'term_order' )
 		);
 
-		if ( is_wp_error( $terms ) ) {
-			return array();
-		}
+		return is_wp_error( $terms ) ? array() : $terms;
+	}
 
+	/**
+	 * Get the nicename of each term's co-author.
+	 *
+	 * @param WP_Term[] $terms Author terms.
+	 * @return string[]
+	 */
+	private function nicenames_for_terms( array $terms ): array {
 		$nicenames = array();
 
 		foreach ( $terms as $term ) {
-			// Only the prefix the plugin adds comes off: a nicename may itself
-			// begin with 'cap-', giving a doubly prefixed slug. Matches the
-			// str_starts_with idiom used for the other prefix checks, and is
-			// deliberately case sensitive, as the stored slug is lower case.
-			$nicenames[] = str_starts_with( $term->slug, 'cap-' )
-				? substr( $term->slug, strlen( 'cap-' ) )
-				: $term->slug;
+			$coauthor = $this->coauthors_plus->get_coauthor_by_term( $term );
+
+			$nicenames[] = $coauthor ? $coauthor->user_nicename : Prefix::strip_slug_prefix( $term->slug );
 		}
 
 		return $nicenames;
@@ -83,12 +96,12 @@ class Coauthor_Assignment_Service {
 	/**
 	 * Replace a post's co-authors with the given ordered list.
 	 *
-	 * @param int      $post_id   Post ID.
-	 * @param string[] $nicenames user_nicename values, in the desired order.
+	 * @param int                   $post_id   Post ID.
+	 * @param array<string|WP_Term> $coauthors user_nicename values, or author terms to keep, in the desired order.
 	 * @return bool Whether the assignment succeeded.
 	 */
-	public function assign( int $post_id, array $nicenames ): bool {
-		return $this->coauthors_plus->add_coauthors( $post_id, $nicenames, false );
+	public function assign( int $post_id, array $coauthors ): bool {
+		return $this->coauthors_plus->add_coauthors( $post_id, $coauthors, false );
 	}
 
 	/**
@@ -112,15 +125,15 @@ class Coauthor_Assignment_Service {
 	 * @return bool Whether the byline was changed.
 	 */
 	public function add_at_position( int $post_id, string $nicename, int $position ): bool {
-		$nicenames = $this->nicenames_for_post( $post_id );
+		$coauthors = $this->terms_for_post( $post_id );
 
-		if ( in_array( $nicename, $nicenames, true ) ) {
+		if ( in_array( $nicename, $this->nicenames_for_terms( $coauthors ), true ) ) {
 			return false;
 		}
 
-		array_splice( $nicenames, min( $position, count( $nicenames ) ), 0, array( $nicename ) );
+		array_splice( $coauthors, min( $position, count( $coauthors ) ), 0, array( $nicename ) );
 
-		if ( $this->assign( $post_id, $nicenames ) ) {
+		if ( $this->assign( $post_id, $coauthors ) ) {
 			return true;
 		}
 

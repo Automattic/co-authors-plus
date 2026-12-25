@@ -12,6 +12,15 @@ jQuery( document ).ready( function( $ ) {
 
 	var $coauthors_loading = $( '<span id="ajax-loading"></span>' );
 
+	/*
+	 * Display names can arrive HTML-encoded, because WordPress stores users'
+	 * names that way. Decode them to plain text without putting any markup
+	 * into the page.
+	 */
+	function coauthors_decode_name( name ) {
+		return new DOMParser().parseFromString( String( name || '' ), 'text/html' ).body.textContent;
+	}
+
 	function coauthors_delete( elem ) {
 		var $coauthor_row = $( elem ).closest( '.coauthor-row' );
 		$coauthor_row.remove();
@@ -39,7 +48,7 @@ jQuery( document ).ready( function( $ ) {
 	function coauthors_save_coauthor( author, $co ) {
 		// Get sibling <span> and update
 		$co.siblings( '.coauthor-tag' )
-			.html( author.label )
+			.text( coauthors_decode_name( author.label ) )
 			.append( coauthors_create_author_gravatar( author ) )
 			.show();
 
@@ -81,7 +90,7 @@ jQuery( document ).ready( function( $ ) {
 		$co.on( 'blur', coauthors_stop_editing );
 
 		// Set the value for the autocomplete box to the co-author's name and hide it
-		$co.val( decodeURIComponent( author.label || author.name ) ).hide().off( 'focus' );
+		$co.val( coauthors_decode_name( author.label || author.name ) ).hide().off( 'focus' );
 
 		return true;
 	}
@@ -143,7 +152,7 @@ jQuery( document ).ready( function( $ ) {
 			var existing = $( 'input[name="coauthors[]"]' ).map( function() {
 				return $( this ).val();
 			} ).get();
-			return coAuthorsPlus_ajax_suggest_link + '&existing_authors=' + existing.join( ',' );
+			return coAuthorsPlus_ajax_suggest_link + '&existing_authors=' + encodeURIComponent( existing.join( ',' ) );
 		};
 
 		$co.autocomplete( {
@@ -167,7 +176,7 @@ jQuery( document ).ready( function( $ ) {
 				return false;
 			},
 			focus: function( event, ui ) {
-				$co.val( ui.item.label );
+				$co.val( coauthors_decode_name( ui.item.label ) );
 				return false;
 			}
 		} );
@@ -182,7 +191,7 @@ jQuery( document ).ready( function( $ ) {
 				if ( item.avatar ) {
 					$wrapper.append( $( '<img>' ).attr( 'src', item.avatar ).addClass( 'coauthor-autocomplete-avatar' ) );
 				}
-				$wrapper.append( $( '<span>' ).text( item.label ) );
+				$wrapper.append( $( '<span>' ).text( coauthors_decode_name( item.label ) ) );
 
 				return $li.append( $wrapper ).appendTo( ul );
 			};
@@ -196,7 +205,7 @@ jQuery( document ).ready( function( $ ) {
 		} );
 
 		if ( authorName ) {
-			$co.val( decodeURIComponent( authorName ) );
+			$co.val( authorName );
 		} else {
 			$co.val( coAuthorsPlusStrings.search_box_text )
 				.on( 'focus', function() { $co.val( '' ); } )
@@ -233,9 +242,9 @@ jQuery( document ).ready( function( $ ) {
 	 * Creates the text tag for a co-author
 	 */
 	function coauthors_create_author_tag( author ) {
-		var displayName = author.label || author.name;
+		var displayName = coauthors_decode_name( author.label || author.name );
 		return $( '<span></span>' )
-			.text( decodeURIComponent( displayName ) )
+			.text( displayName )
 			.attr( 'title', coAuthorsPlusStrings.input_box_title )
 			.addClass( 'coauthor-tag' )
 			.on( 'click', coauthors_edit_onclick );
@@ -243,7 +252,7 @@ jQuery( document ).ready( function( $ ) {
 
 	function coauthors_create_author_gravatar( author ) {
 		return $( '<img/>' )
-			.attr( 'alt', author.label || author.name )
+			.attr( 'alt', coauthors_decode_name( author.label || author.name ) )
 			.attr( 'src', author.avatar )
 			.addClass( 'coauthor-gravatar' );
 	}
@@ -256,7 +265,7 @@ jQuery( document ).ready( function( $ ) {
 			'type': 'hidden',
 			'id': 'coauthors_hidden_input',
 			'name': 'coauthors[]',
-			'value': decodeURIComponent( author.nicename )
+			'value': String( author.nicename )
 		} );
 	}
 
@@ -276,19 +285,28 @@ jQuery( document ).ready( function( $ ) {
 
 		// Add existing co-authors
 		var count = 0;
-		$.each( post_coauthors, function() {
-			// Map legacy property names to new format
-			var author = {
-				id: this.id,
-				login: this.login,
-				label: this.name,
-				email: this.email,
-				nicename: this.nicename,
-				avatar: this.avatar
-			};
-			coauthors_add_coauthor( author, undefined, true, count );
-			count++;
-		} );
+		try {
+			$.each( post_coauthors, function() {
+				// Map legacy property names to new format
+				var author = {
+					id: this.id,
+					login: this.login,
+					label: this.name,
+					email: this.email,
+					nicename: this.nicename,
+					avatar: this.avatar
+				};
+				coauthors_add_coauthor( author, undefined, true, count );
+				count++;
+			} );
+		} catch ( error ) {
+			// Don't let a partial list be submitted.
+			$( '#coauthors-list' ).remove();
+			throw error;
+		}
+
+		// Every row is rebuilt, so the read-only co-authors would now be duplicates.
+		$( '#coauthors-readonly' ).remove();
 
 		// Hide the delete button if there's only one co-author
 		if ( $( '#coauthors-list .coauthor-row .coauthor-tag' ).length < 2 ) {
@@ -344,8 +362,6 @@ jQuery( document ).ready( function( $ ) {
 			} );
 		}
 
-		// Remove the read-only co-authors
-		$( '#coauthors-readonly' ).remove();
 		coauthors_initialize( post_coauthors );
 	} else if ( 'edit-php' === adminpage ) {
 		// Quick Edit
