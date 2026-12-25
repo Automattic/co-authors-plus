@@ -272,7 +272,9 @@ wp co-authors-plus create-guest-authors [--offset=<offset>] [--number=<number>] 
 - `--offset`: how many users to skip before starting. Defaults to 0.
 - `--number`: how many users to process. Defaults to all of them.
 - `--role`: only process users with this role.
-- `--<field>`: only process the users matched by any other [`WP_User_Query`](https://developer.wordpress.org/reference/classes/wp_user_query/prepare_query/) argument, such as `--include=12,34`. As with `wp user list`, the value of an argument whose name contains `__` is split on commas, so `--role__in=administrator,editor,author` matches all three roles. `--fields` is ignored.
+- `--<field>`: only process the users matched by any other [`WP_User_Query`](https://developer.wordpress.org/reference/classes/wp_user_query/prepare_query/) argument, such as `--include=12,34`. As with `wp user list`, the value of an argument whose name contains `__` is split on commas, so `--role__in=editor,author` matches both roles. `--fields` is ignored.
+
+Without a filter, the command includes Subscribers, and a user with a linked profile can be chosen as a co-author whatever their role. To leave them out, use `--capability=edit_posts`, or the capability you've set with the [`coauthors_edit_author_cap`](./filters.md#coauthors_edit_author_cap) filter. That's the capability the author search looks for, and unlike a list of roles it includes Contributors and custom roles.
 
 Users are taken in `user_login` order, so `--offset` and `--number` let you work through a large user list in chunks. Users that already have a linked profile are skipped, even if their display name has changed since, so an interrupted run can be repeated. The command shows a progress bar, then the number of profiles created and skipped. A user whose profile can't be created, for example because an unlinked guest author already has the login, gets a warning with the reason. A user that fails doesn't stop the run. The command reports how many users failed, and exits with 0.
 
@@ -315,15 +317,17 @@ It creates profiles only. It doesn't import posts or assign bylines. Existing pr
 Writes the site's guest authors, and the posts each is assigned to, to a JSON file for `import-coauthors`.
 
 ```sh
-wp co-authors-plus export-coauthors [--file=<path>] [--post-types=<post-types>]
+wp co-authors-plus export-coauthors --file=<path> [--post-types=<post-types>]
 ```
 
-- `--file`: where to write the file. Defaults to `cap-coauthors-export.json` in the `wp-content` directory. An existing file is overwritten.
+- `--file`: where to write the file. Required. The command rejects paths inside known web roots and replaces any existing file at the destination. It writes the export with owner-only permissions (`0600`). The file contains guest author email addresses and the slugs of unpublished posts; store it in a directory your web server does not serve, and delete it after importing.
 - `--post-types`: comma-separated post types to record assignments for. Defaults to the post types Co-Authors Plus is enabled for.
 
 Each post is recorded by its slug and post type, with the guest author's position in the byline, rather than by post ID. That keeps the file valid after a WordPress export and import has renumbered the posts. Posts in any status except trash are included.
 
 Only guest authors are exported. Co-authors who are WordPress users are not, since user accounts move by other means.
+
+In 4.2.0, `--file` was optional and the command wrote to `wp-content/cap-coauthors-export.json` by default, where it may be publicly downloadable. If you ran it without `--file` on 4.2.0, delete that file.
 
 ### `import-coauthors`
 
@@ -337,9 +341,9 @@ wp co-authors-plus import-coauthors --file=<path> [--dry-run] [--skip-create]
 - `--dry-run`: report what would happen without writing anything.
 - `--skip-create`: don't create missing profiles; only link existing ones to posts. Use this when the guest author profiles came across in a WordPress import already.
 
-Guest authors are matched by login. Posts are matched by slug and post type, in any status. Each guest author is added to the byline at its recorded position, alongside any co-authors the post already has. A post that already has the guest author is left alone, so an interrupted import can be run again.
+Guest authors are matched by login. Posts are matched by slug and post type, in any status except trash. If more than one post has the same slug and post type, none of them is changed, because the file doesn't say which one it recorded. Post types that Co-Authors Plus isn't enabled for are skipped. Each guest author is added to the byline at its recorded position, alongside any co-authors the post already has. A post that already has the guest author is left alone, so an interrupted import can be run again.
 
-The command warns when the file came from a different version of the plugin, and for each post it couldn't find. These are warnings, not errors, and the command exits with 0. The dry run makes the same checks as a real run, so it counts only the posts a real run would add a guest author to.
+The command warns when the file came from a different version of the plugin, and for each post it couldn't find or skipped. These are warnings, not errors, and the command exits with 0. The dry run makes the same checks as a real run, so it counts only the posts a real run would add a guest author to.
 
 ## Multisite
 

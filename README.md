@@ -1,6 +1,6 @@
 # Co-Authors Plus
 
-Stable tag: 4.2.0  
+Stable tag: 4.2.4  
 Requires at least: 6.4  
 Tested up to: 7.1  
 Requires PHP: 7.4  
@@ -83,6 +83,40 @@ Yes. Many parts of Co-Authors Plus can be changed with a filter, for example mak
 
 The highlights of recent releases are below. Every change, including older releases, is listed in [CHANGELOG.md](https://github.com/Automattic/co-authors-plus/blob/main/CHANGELOG.md).
 
+### 4.2.4
+
+- **Fixed:** Users' author archives no longer show a critical error when another plugin, such as WooCommerce One Page Checkout, looks up the page early.
+- **Fixed:** In feeds that list co-authors as links, each link shows its own co-author's name.
+
+### 4.2.3
+
+- **Changed:** Author terms can only be changed by Co-Authors Plus and its WP-CLI commands, and guest author profile fields only on the guest author screen.
+- **Changed:** `wp co-authors-plus export-coauthors` refuses to write inside the web root.
+- **Changed:** A user whose nicename matches a guest author they aren't linked to gets their own byline on new posts.
+- **Fixed:** Other loops on an author archive, such as a Latest Posts block, show each post's own author.
+- **Fixed:** Saving a post or adding a co-author keeps the co-authors already on it.
+- **Fixed:** Author search handles names with `&`, percent signs and non-ASCII characters.
+- **Fixed:** Deleting a guest author moves their posts to the co-author you choose, and deletes nothing if it can't.
+- **Security:** Tighten who can change author terms and guest author profiles, how names are shown, and how multisite users are linked and cleaned up.
+
+### 4.2.2
+
+- **Changed:** Guest authors without a linked user no longer receive comment moderation emails, and Contributors no longer receive them for published posts.
+- **Security:** Co-authors only receive comment emails for posts and comments they can access.
+- **Security:** Tighten how guest author profiles are looked up, who can see co-authors' email addresses, how private posts are counted, and who can change a post's author.
+
+### 4.2.1
+
+- **Changed:** `wp co-authors-plus export-coauthors` now requires `--file`. If you ran it without `--file` on 4.2.0, delete `wp-content/cap-coauthors-export.json`.
+- **Changed:** A Query Loop containing Co-Authors Plus blocks no longer forces "Reload full page".
+- **Fixed:** Author archive URLs for a slug that matches no one return a 404, instead of listing posts.
+- **Fixed:** The Authors panel and blocks load in the block editor on WordPress 6.4 and 6.5.
+- **Fixed:** Post counts and author lists treat a linked user and guest author as one person, so posts aren't counted twice and guest authors don't go missing from lists.
+- **Fixed:** Authors whose nicename isn't a clean slug, as some SSO and sync plugins write them, appear in the author search and in bylines.
+- **Fixed:** Yoast SEO's structured data stays valid on posts with co-authors.
+- **Fixed:** `wp co-authors-plus create-guest-authors` accepts `--role` and other user query arguments again.
+- **Security:** Tighten how co-authors and author queries are matched.
+
 ### 4.2.0
 
 - **Changed:** RSS feeds credit each item's co-authors on every site. To keep the old feed bylines, return `false` from the `coauthors_filter_feed_authors` filter.
@@ -97,26 +131,24 @@ The highlights of recent releases are below. Every change, including older relea
 - **Fixed:** Many WP-CLI commands now do what they report, including `swap-coauthors --dry-run`, `reassign-terms` and the author term backfills.
 - **Security:** Tighter permission checks for managing guest authors, and no more user logins in public REST responses.
 
-### 4.1.3
-
-- **Changed:** Co-authors now get the rights the post's author would have under the co-author's own role. A Subscriber credited on a post can no longer edit it, and co-authors can trash posts they are credited on when their role allows it for their own posts.
-- **Changed:** Only Administrators can link a guest author to a WordPress account by default. Change this with the `coauthors_guest_author_manage_cap` filter.
-- **Security:** Tighten permission checks when changing a post's co-authors, linking guest authors to accounts, and reading author details through the REST API.
-
-### 4.1.2
-
-- **Security:** Tighten permission checks when changing a post's co-authors. Thanks to Faisal Ahammad for responsibly disclosing the issue.
-
 ## Upgrade Notice
+
+### 4.2.4
+
+Bug fix release. If users' author archives show a critical error on 4.2.3, for example on a site running WooCommerce One Page Checkout, this fixes it.
+
+### 4.2.3
+
+Security and bug fix release. Author terms and guest author profile fields can now only be changed through Co-Authors Plus. Code that removes the fix_author_page action from the_post must now remove fix_author_page_for_main_query_post. Update soon.
+
+### 4.2.2
+
+Security release that tightens co-author permission checks and comment emails. Unlinked guest authors no longer receive moderation emails. Update soon.
+
+### 4.2.1
+
+Security and bug fix release that tightens how co-authors and author queries are matched. export-coauthors now requires --file. If you ran it without --file on 4.2.0, delete wp-content/cap-coauthors-export.json. Update soon.
 
 ### 4.2.0
 
 Includes behaviour changes: feeds now credit co-authors, managing guest authors needs the manage capability on every screen, and core REST author routes need edit_posts. If you customise permissions, feeds or REST, read the changelog first.
-
-### 4.1.3
-
-Security release that tightens several co-author permission checks. Co-authors now get the rights the post's author would have under their own role, and only Administrators can link guest authors to accounts by default. Updating is recommended.
-
-### 4.1.2
-
-Security release that tightens permission checks when changing a post's co-authors. Updating is recommended.

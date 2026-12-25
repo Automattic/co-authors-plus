@@ -229,7 +229,7 @@ class Endpoints {
 				continue;
 			}
 
-			$author = $this->coauthors->get_coauthor_by( 'user_nicename', $term->slug );
+			$author = $this->coauthors->get_coauthor_by_term( $term );
 
 			if ( ! $author ) {
 				continue;
@@ -320,7 +320,7 @@ class Endpoints {
 		$data = array(
 			'id'           => (string) $author->ID,
 			'termId'       => (int) $term->term_id,
-			'userNicename' => rawurldecode( $author->user_nicename ),
+			'userNicename' => (string) $author->user_nicename,
 			'login'        => (string) $author->user_login,
 			'email'        => sanitize_email( $author->user_email ),
 			'displayName'  => str_replace( '∣', '|', $author->display_name ),
