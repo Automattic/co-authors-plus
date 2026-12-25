@@ -3043,7 +3043,7 @@ class CoAuthors_Plus {
 				continue;
 			}
 
-			$user_term  = $this->shares_term_with_unlinked_guest_author( $user ) ? false : $this->get_author_term( $user );
+			$user_term  = $this->get_author_term( $user );
 			$guest_term = $this->get_author_term( $this->get_linked_guest_author( $user ) );
 			$term_ids   = array_merge( $term_ids, wp_list_pluck( array_filter( array( $user_term, $guest_term ) ), 'term_id' ) );
 		}
