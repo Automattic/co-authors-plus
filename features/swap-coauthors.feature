@@ -13,9 +13,10 @@ Feature: One co-author can be swapped with another on their posts
 
 	Scenario: Error on a missing required --from parameter
 		When I try `wp co-authors-plus swap-coauthors --to=admin`
-		Then STDERR should contain:
+		Then STDERR should be:
 		"""
-		missing --from parameter
+		Error: Parameter errors:
+		 missing --from parameter (The co-author to swap out.)
 		"""
 		And the return code should be 1
 
@@ -46,11 +47,14 @@ Feature: One co-author can be swapped with another on their posts
 		And STDOUT should be empty
 		And the return code should be 1
 
-	Scenario: Validate --from before an empty --to
+	# The empty --to is a usage error, so it is reported before any co-author lookup.
+	# It used to surface only after --from had resolved, so this pairing complained
+	# about the co-author instead of the missing parameter.
+	Scenario: Report an empty --to before looking up --from
 		When I try `wp co-authors-plus swap-coauthors --from=not-a-user --to=`
 		Then STDERR should be:
 		"""
-		Error: No co-author found for not-a-user
+		Error: --to param must not be empty
 		"""
 		And STDOUT should be empty
 		And the return code should be 1
@@ -123,7 +127,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID} has been assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -139,6 +143,55 @@ Feature: One co-author can be swapped with another on their posts
 		{AUTHOR3_ID}
 		"""
 
+	Scenario: Swap between co-authors whose logins differ from their nicenames
+		# Author terms are named cap-<nicename>, so looking for cap-<login> found
+		# none of author1's posts, and the --to co-author has no term yet, so
+		# passing their login on to add_coauthors() matched no one.
+		When I run `wp user create author1 author1@example.com --role=author --porcelain`
+		And save STDOUT as {AUTHOR1_ID}
+		And I run `wp user update {AUTHOR1_ID} --user_nicename=writer-one`
+		And I run `wp user create author2 author2@example.com --role=author --porcelain`
+		And save STDOUT as {AUTHOR2_ID}
+		And I run `wp user update {AUTHOR2_ID} --user_nicename=writer-two`
+		And I run `wp post create --post_author={AUTHOR1_ID} --post_title="A post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-writer-one
+		"""
+		When I run `wp co-authors-plus swap-coauthors --from=author1 --to=author2`
+		Then STDOUT should be:
+		"""
+		Swapping authorship from author1 to author2
+		Found 1 post to update.
+		1: Post #{POST_ID} has been assigned "author2" as a co-author
+		Success: All done!
+		"""
+		When I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-writer-two
+		"""
+
+	Scenario: Keep a guest author whose slug starts with cap- when swapping
+		# The other co-authors stay as they are. Looking "cap-ri" up again would
+		# find the user ri.
+		When I run `wp user create author1 author1@example.com --role=author --porcelain`
+		And save STDOUT as {AUTHOR1_ID}
+		And I run `wp user create author2 author2@example.com --role=author --porcelain`
+		And I run `wp user create ri ri@example.com --role=author --porcelain`
+		And I run `wp post create --post_author={AUTHOR1_ID} --post_title="A post" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp eval 'global $coauthors_plus; $coauthors_plus->guest_authors->create( array( "display_name" => "Cap Ri", "user_login" => "Cap Ri" ) ); wp_set_object_terms( {POST_ID}, array( "cap-author1", "cap-cap-ri" ), "author" );'`
+		And I run `wp co-authors-plus swap-coauthors --from=author1 --to=author2`
+		And I run `wp term list author --object_ids={POST_ID} --field=slug --orderby=slug`
+		Then STDOUT should be:
+		"""
+		cap-author2
+		cap-cap-ri
+		"""
+
 	Scenario: Preview a swap with --dry-run and change nothing
 		When I run `wp user create author1 author1@example.com --role=author --porcelain`
 		And save STDOUT as {AUTHOR1_ID}
@@ -149,7 +202,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID_1} will be assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -180,7 +233,7 @@ Feature: One co-author can be swapped with another on their posts
 		"""
 		Warning: The --dry flag is deprecated; use --dry-run instead.
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID_1} will be assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -204,7 +257,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID_1} has been assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -219,7 +272,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID_2} has been assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -257,7 +310,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID_1} has been assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -285,7 +338,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID} has been assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -298,7 +351,7 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to author2
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{PAGE_ID} has been assigned "author2" as a co-author
 		Success: All done!
 		"""
@@ -313,7 +366,7 @@ Feature: One co-author can be swapped with another on their posts
 		{AUTHOR2_ID}
 		"""
 
-	Scenario: Ignore posts the swap query cannot reach
+	Scenario: Report posts linked only through post_author instead of ignoring them silently
 		When I run `wp user create author1 author1@example.com --role=author --porcelain`
 		And save STDOUT as {AUTHOR1_ID}
 		And I run `wp user create author2 author2@example.com --role=author --porcelain`
@@ -337,6 +390,7 @@ Feature: One co-author can be swapped with another on their posts
 		"""
 		Swapping authorship from author1 to author2
 		Found 0 posts to update.
+		Warning: 1 post has author1 as its post_author but does not carry the cap-author1 term, so this swap does not touch it.
 		Success: All done!
 		"""
 		When I run `wp term list author --object_ids={DRAFT_ID} --field=slug`
@@ -360,6 +414,8 @@ Feature: One co-author can be swapped with another on their posts
 		{AUTHOR1_ID}
 		"""
 
+	# As above: the term swaps, but post_author cannot follow a guest author who has
+	# no WordPress account, so the run reports how many posts that applied to.
 	Scenario: Swap to a guest author with no linked account
 		When I run `wp user create author1 author1@example.com --role=author --porcelain`
 		And save STDOUT as {AUTHOR1_ID}
@@ -370,8 +426,9 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		Swapping authorship from author1 to jane-doe
-		Found 1 posts to update.
+		Found 1 post to update.
 		1: Post #{POST_ID} has been assigned "jane-doe" as a co-author
+		1 post kept its original post_author, because no co-author assigned to it has a WordPress account
 		Success: All done!
 		"""
 		When I run `wp term list author --object_ids={POST_ID} --field=slug`
@@ -383,4 +440,48 @@ Feature: One co-author can be swapped with another on their posts
 		Then STDOUT should be:
 		"""
 		{AUTHOR1_ID}
+		"""
+
+	# Two termless posts, so the plural branch of the new warning runs as well as the
+	# singular above.
+	Scenario: Several posts linked only through post_author are counted together
+		When I run `wp user create author1 author1@example.com --role=author --porcelain`
+		And save STDOUT as {AUTHOR1_ID}
+		And I run `wp user create author2 author2@example.com --role=author --porcelain`
+		And I run `wp post create --post_author={AUTHOR1_ID} --post_title="First termless" --post_status=publish --porcelain`
+		And save STDOUT as {POST_A}
+		And I run `wp post term remove {POST_A} author cap-author1 --by=slug`
+		And I run `wp post create --post_author={AUTHOR1_ID} --post_title="Second termless" --post_status=publish --porcelain`
+		And save STDOUT as {POST_B}
+		And I run `wp post term remove {POST_B} author cap-author1 --by=slug`
+		And I run `wp co-authors-plus swap-coauthors --from=author1 --to=author2`
+		Then STDOUT should be:
+		"""
+		Swapping authorship from author1 to author2
+		Found 0 posts to update.
+		Warning: 2 posts have author1 as their post_author but do not carry the cap-author1 term, so this swap does not touch them.
+		Success: All done!
+		"""
+		And the return code should be 0
+
+	# A guest author with no linked account has no user ID for post_author to hold,
+	# so the check has nothing to count and must stay silent rather than fatal.
+	Scenario: Swapping from an unlinked guest author reports no post_author-only posts
+		When I run `wp user create author2 author2@example.com --role=author --porcelain`
+		And I run `wp co-authors-plus create-author --display_name="Jane Doe" --user_login=jane-doe --user_email=jane@example.com`
+		And I run `wp post create --post_title="Ghost written" --post_status=publish --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp eval '$GLOBALS["coauthors_plus"]->add_coauthors( {POST_ID}, array( "jane-doe" ) );'`
+		And I run `wp co-authors-plus swap-coauthors --from=jane-doe --to=author2`
+		Then STDOUT should be:
+		"""
+		Swapping authorship from jane-doe to author2
+		Found 1 post to update.
+		1: Post #{POST_ID} has been assigned "author2" as a co-author
+		Success: All done!
+		"""
+		When I run `wp term list author --object_ids={POST_ID} --field=slug`
+		Then STDOUT should be:
+		"""
+		cap-author2
 		"""
