@@ -19,28 +19,22 @@ import { useSelect, useDispatch } from '@wordpress/data';
 /**
  * External dependencies
  */
-import {
-	fireEvent,
-	render,
-	act,
-	screen,
-	waitFor,
-} from '@testing-library/react';
-import '@testing-library/jest-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, act, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
  */
 import CoAuthors from '../components/co-authors';
 
-jest.mock( '@wordpress/api-fetch', () => ( {
+vi.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
-	default: jest.fn(),
+	default: vi.fn(),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useSelect: jest.fn(),
-	useDispatch: jest.fn(),
+vi.mock( '@wordpress/data', () => ( {
+	useSelect: vi.fn(),
+	useDispatch: vi.fn(),
 } ) );
 
 /**
@@ -54,7 +48,7 @@ jest.mock( '@wordpress/data', () => ( {
  * console warning.
  */
 let selectionProps;
-jest.mock( '../components/author-selection', () => ( {
+vi.mock( '../components/author-selection', () => ( {
 	__esModule: true,
 	default: ( props ) => {
 		selectionProps = props;
@@ -62,9 +56,10 @@ jest.mock( '../components/author-selection', () => ( {
 	},
 } ) );
 
-jest.mock( '../hooks/use-coauthor-details', () => ( {
+let selectedAuthors = [];
+vi.mock( '../hooks/use-coauthor-details', () => ( {
 	__esModule: true,
-	default: () => ( { authors: [], isLoading: false } ),
+	default: () => ( { authors: selectedAuthors, isLoading: false } ),
 } ) );
 
 /**
@@ -75,7 +70,7 @@ let mockComboboxProps;
 let mockButtonProps = [];
 let mockModalProps;
 let mockTextControlProps = [];
-jest.mock( '@wordpress/components', () => ( {
+vi.mock( '@wordpress/components', () => ( {
 	ComboboxControl: ( props ) => {
 		mockComboboxProps = props;
 		return null;
@@ -109,7 +104,7 @@ jest.mock( '@wordpress/components', () => ( {
 
 describe( 'CoAuthors author search', () => {
 	beforeEach( () => {
-		jest.useFakeTimers();
+		vi.useFakeTimers();
 		mockComboboxProps = undefined;
 		mockButtonProps = [];
 		mockModalProps = undefined;
@@ -117,7 +112,7 @@ describe( 'CoAuthors author search', () => {
 		selectionProps = undefined;
 
 		apiFetch.mockResolvedValue( [] );
-		useDispatch.mockReturnValue( { editPost: jest.fn() } );
+		useDispatch.mockReturnValue( { editPost: vi.fn() } );
 
 		// Post resolved with no co-authors selected: the panel renders the
 		// combobox rather than the loading spinner.
@@ -128,9 +123,9 @@ describe( 'CoAuthors author search', () => {
 	} );
 
 	afterEach( () => {
-		jest.runOnlyPendingTimers();
-		jest.useRealTimers();
-		jest.clearAllMocks();
+		vi.runOnlyPendingTimers();
+		vi.useRealTimers();
+		vi.clearAllMocks();
 	} );
 
 	/**
@@ -154,7 +149,7 @@ describe( 'CoAuthors author search', () => {
 		} );
 
 		await act( async () => {
-			jest.advanceTimersByTime( 500 );
+			vi.advanceTimersByTime( 500 );
 		} );
 
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
@@ -177,7 +172,7 @@ describe( 'CoAuthors author search', () => {
 		rerender( <CoAuthors /> );
 
 		await act( async () => {
-			jest.advanceTimersByTime( 500 );
+			vi.advanceTimersByTime( 500 );
 		} );
 
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
@@ -206,7 +201,7 @@ describe( 'CoAuthors author search', () => {
 		} );
 
 		await act( async () => {
-			jest.advanceTimersByTime( 500 );
+			vi.advanceTimersByTime( 500 );
 		} );
 
 		expect( mockComboboxProps.options ).toStrictEqual( [
@@ -242,7 +237,7 @@ describe( 'CoAuthors author search', () => {
 		} );
 
 		await act( async () => {
-			jest.advanceTimersByTime( 500 );
+			vi.advanceTimersByTime( 500 );
 		} );
 
 		expect( mockComboboxProps.options ).not.toHaveLength( 0 );
@@ -254,7 +249,7 @@ describe( 'CoAuthors author search', () => {
 		} );
 
 		await act( async () => {
-			jest.advanceTimersByTime( 500 );
+			vi.advanceTimersByTime( 500 );
 		} );
 
 		expect( mockComboboxProps.options ).toStrictEqual( [] );
@@ -268,7 +263,7 @@ describe( 'CoAuthors author search', () => {
 		} );
 
 		await act( async () => {
-			jest.advanceTimersByTime( 500 );
+			vi.advanceTimersByTime( 500 );
 		} );
 
 		fireEvent.click(
@@ -276,7 +271,7 @@ describe( 'CoAuthors author search', () => {
 		);
 
 		expect( mockModalProps ).toBeDefined();
-		expect( screen.getByLabelText( 'Display name' ) ).toHaveValue(
+		expect( screen.getByLabelText( 'Display name' ).value ).toBe(
 			'new guest'
 		);
 	} );
@@ -288,16 +283,16 @@ describe( 'CoAuthors author search', () => {
 		);
 
 		expect(
-			screen.getByRole( 'button', { name: 'Create' } )
-		).toBeDisabled();
+			screen.getByRole( 'button', { name: 'Create' } ).disabled
+		).toBe( true );
 
 		fireEvent.change( screen.getByLabelText( 'Display name' ), {
 			target: { value: 'New Guest' },
 		} );
 
 		expect(
-			screen.getByRole( 'button', { name: 'Create' } )
-		).not.toBeDisabled();
+			screen.getByRole( 'button', { name: 'Create' } ).disabled
+		).toBe( false );
 	} );
 
 	it( 'creates a guest author and closes the modal', async () => {
@@ -318,16 +313,16 @@ describe( 'CoAuthors author search', () => {
 		fireEvent.change( screen.getByLabelText( 'Display name' ), {
 			target: { value: 'New Guest' },
 		} );
-		fireEvent.click( screen.getByRole( 'button', { name: 'Create' } ) );
-
-		await waitFor( () => {
-			expect( apiFetch ).toHaveBeenCalledWith( {
-				path: '/coauthors/v1/guest-authors',
-				method: 'POST',
-				data: { display_name: 'New Guest', user_email: '' },
-			} );
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Create' } ) );
 		} );
-		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+
+		expect( apiFetch ).toHaveBeenCalledWith( {
+			path: '/coauthors/v1/guest-authors',
+			method: 'POST',
+			data: { display_name: 'New Guest', user_email: '' },
+		} );
+		expect( screen.queryByRole( 'dialog' ) ).toBeNull();
 	} );
 
 	it( 'shows a create error and keeps the modal open', async () => {
@@ -342,14 +337,75 @@ describe( 'CoAuthors author search', () => {
 			message: 'That login already exists.',
 		} );
 
-		fireEvent.click( screen.getByRole( 'button', { name: 'Create' } ) );
-
-		await waitFor( () => {
-			expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
-				'That login already exists.'
-			);
+		await act( async () => {
+			fireEvent.click( screen.getByRole( 'button', { name: 'Create' } ) );
 		} );
-		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+
+		expect( screen.getByRole( 'alert' ).textContent ).toBe(
+			'That login already exists.'
+		);
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeNull();
+	} );
+} );
+
+describe( 'CoAuthors search request', () => {
+	beforeEach( () => {
+		vi.useFakeTimers();
+		apiFetch.mockResolvedValue( [] );
+		useDispatch.mockReturnValue( { editPost: vi.fn() } );
+		useSelect.mockReturnValue( {
+			coauthorTermIdsKey: '1,2,3',
+			hasResolvedPost: true,
+		} );
+	} );
+
+	afterEach( () => {
+		selectedAuthors = [];
+		vi.runOnlyPendingTimers();
+		vi.useRealTimers();
+		vi.clearAllMocks();
+	} );
+
+	const lastParams = () => {
+		const { path } = apiFetch.mock.calls.at( -1 )[ 0 ];
+		return Object.fromEntries(
+			new URL( path, 'http://localhost' ).searchParams
+		);
+	};
+
+	it( 'sends each selected slug whole, in one parameter', async () => {
+		const slugs = [
+			'ada',
+			'%e5%b1%b1%e7%94%b0',
+			'q%26a%3d1%2f2%3f3%234',
+			'q&a=1/2?3#4',
+		];
+		selectedAuthors = slugs.map( ( value ) => ( { value } ) );
+
+		render( <CoAuthors /> );
+		await act( async () => {} );
+
+		expect( lastParams() ).toStrictEqual( {
+			q: '',
+			existing_authors: slugs.join( ',' ),
+		} );
+	} );
+
+	it( 'sends the search text whole, in one parameter', async () => {
+		render( <CoAuthors /> );
+		await act( async () => {} );
+
+		act( () => {
+			mockComboboxProps.onFilterValueChange( 'R&D = 100% #1 山田' );
+		} );
+		await act( async () => {
+			vi.advanceTimersByTime( 500 );
+		} );
+
+		expect( lastParams() ).toStrictEqual( {
+			q: 'R&D = 100% #1 山田',
+			existing_authors: '',
+		} );
 	} );
 } );
 
@@ -357,7 +413,7 @@ describe( 'CoAuthors selection wiring', () => {
 	beforeEach( () => {
 		selectionProps = undefined;
 		apiFetch.mockResolvedValue( [] );
-		useDispatch.mockReturnValue( { editPost: jest.fn() } );
+		useDispatch.mockReturnValue( { editPost: vi.fn() } );
 		// No co-authors in the store, so the assertion below is about the
 		// wiring alone. buildCoauthorTermIds() has its own tests for
 		// preserving term IDs the REST endpoint could not resolve.
@@ -368,7 +424,7 @@ describe( 'CoAuthors selection wiring', () => {
 	} );
 
 	afterEach( () => {
-		jest.clearAllMocks();
+		vi.clearAllMocks();
 	} );
 
 	it( 'hands AuthorsSelection both props it requires', async () => {
@@ -380,7 +436,7 @@ describe( 'CoAuthors selection wiring', () => {
 	} );
 
 	it( 'writes the edited byline through updateAuthors', async () => {
-		const editPost = jest.fn();
+		const editPost = vi.fn();
 		useDispatch.mockReturnValue( { editPost } );
 
 		render( <CoAuthors /> );

@@ -23,7 +23,7 @@ Feature: Guest authors and their post assignments can be imported
 		And the return code should be 1
 
 	Scenario: Error on JSON that is not an export
-		When I run `wp eval 'file_put_contents( "/tmp/cap-no-list.json", wp_json_encode( array( "version" => "4.1.1" ) ) );'`
+		When I run `wp eval 'file_put_contents( "/tmp/cap-no-list.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION ) ) );'`
 		And I try `wp co-authors-plus import-coauthors --file=/tmp/cap-no-list.json`
 		Then STDERR should be:
 		"""
@@ -45,7 +45,7 @@ Feature: Guest authors and their post assignments can be imported
 	Scenario: Restore a profile and put it back on its post
 		When I run `wp post create --post_status=publish --post_title="Hello" --post_name=hello --porcelain`
 		And save STDOUT as {POST_ID}
-		And I run `wp eval 'file_put_contents( "/tmp/cap-in.json", wp_json_encode( array( "version" => "4.1.1", "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "Jane.Doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		And I run `wp eval 'file_put_contents( "/tmp/cap-in.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "Jane.Doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
 		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-in.json`
 		Then STDOUT should be:
 		"""
@@ -121,7 +121,7 @@ Feature: Guest authors and their post assignments can be imported
 	Scenario: A dry run reports what it would do and writes nothing
 		When I run `wp post create --post_status=publish --post_title="Hello" --post_name=hello --porcelain`
 		And save STDOUT as {POST_ID}
-		And I run `wp eval 'file_put_contents( "/tmp/cap-dry.json", wp_json_encode( array( "version" => "4.1.1", "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		And I run `wp eval 'file_put_contents( "/tmp/cap-dry.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
 		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-dry.json --dry-run`
 		Then STDOUT should be:
 		"""
@@ -139,9 +139,31 @@ Feature: Guest authors and their post assignments can be imported
 		0
 		"""
 
+	# A dry run counts only what a real run would change, so a post that already
+	# carries the author is not reported as one to link.
+	Scenario: A dry run after an import reports nothing left to link
+		When I run `wp post create --post_status=publish --post_title="Hello" --post_name=hello --porcelain`
+		And I run `wp eval 'file_put_contents( "/tmp/cap-dry-again.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		And I run `wp co-authors-plus import-coauthors --file=/tmp/cap-dry-again.json`
+		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-dry-again.json --dry-run`
+		Then STDOUT should be:
+		"""
+		Dry run: nothing will be written.
+		Success: Dry run. Profiles to create: 0. Posts to link: 0. 1 profile already existed.
+		"""
+
 	Scenario: --skip-create leaves a missing profile uncreated
 		When I run `wp post create --post_status=publish --post_title="Hello" --post_name=hello --porcelain`
-		And I run `wp eval 'file_put_contents( "/tmp/cap-skip.json", wp_json_encode( array( "version" => "4.1.1", "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		And I run `wp eval 'file_put_contents( "/tmp/cap-skip.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		# The dry run must report the same counts as the real run below.
+		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-skip.json --skip-create --dry-run`
+		Then STDOUT should be:
+		"""
+		Dry run: nothing will be written.
+		Warning: No profile for "jane-doe" and --skip-create was given.
+		Warning: No profile to link to "hello"; run without --skip-create to create it.
+		Success: Dry run. Profiles to create: 0. Posts to link: 0.
+		"""
 		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-skip.json --skip-create`
 		Then STDOUT should contain:
 		"""
@@ -158,7 +180,7 @@ Feature: Guest authors and their post assignments can be imported
 		"""
 
 	Scenario: Report an assignment whose post is not on this site
-		When I run `wp eval 'file_put_contents( "/tmp/cap-missing.json", wp_json_encode( array( "version" => "4.1.1", "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "not-here", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		When I run `wp eval 'file_put_contents( "/tmp/cap-missing.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "not-here", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
 		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-missing.json`
 		Then STDOUT should contain:
 		"""
@@ -170,10 +192,50 @@ Feature: Guest authors and their post assignments can be imported
 		"""
 		And the return code should be 0
 		# Two refs, so the summary's plural branch runs.
-		When I run `wp eval 'file_put_contents( "/tmp/cap-missing2.json", wp_json_encode( array( "version" => "4.1.1", "guest_authors" => array( array( "profile" => array( "display_name" => "Kim Poe", "user_login" => "kim-poe" ), "post_refs" => array( array( "post_slug" => "not-here", "post_type" => "post", "position" => 0 ), array( "post_slug" => "also-not-here", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		When I run `wp eval 'file_put_contents( "/tmp/cap-missing2.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Kim Poe", "user_login" => "kim-poe" ), "post_refs" => array( array( "post_slug" => "not-here", "post_type" => "post", "position" => 0 ), array( "post_slug" => "also-not-here", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
 		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-missing2.json`
 		Then STDOUT should contain:
 		"""
 		2 assignments had no matching post on this site.
+		"""
+		And the return code should be 0
+
+	# The draft is the newer of the two, and the profile is linked to a user, so
+	# linking the draft would change its post_author as well as its byline.
+	Scenario: Skip an assignment whose slug more than one post has
+		When I run `wp user create jane jane@example.com --role=author --porcelain`
+		And I run `wp post create --post_status=publish --post_title="Hello" --post_name=hello --post_author=1 --post_date="2020-01-01 00:00:00" --porcelain`
+		And save STDOUT as {POST_ID}
+		And I run `wp post create --post_status=draft --post_title="Hello" --post_name=hello --post_author=1 --porcelain`
+		And save STDOUT as {DRAFT_ID}
+		And I run `wp eval 'file_put_contents( "/tmp/cap-shared.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe", "linked_account" => "jane" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "post", "position" => 0 ) ) ) ) ) ) );'`
+		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-shared.json --dry-run`
+		Then STDOUT should be:
+		"""
+		Dry run: nothing will be written.
+		Warning: Skipped "hello": more than one post has that slug, including IDs {DRAFT_ID} and {POST_ID}.
+		Success: Dry run. Profiles to create: 1. Posts to link: 0.
+		"""
+		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-shared.json`
+		Then STDOUT should be:
+		"""
+		Warning: Skipped "hello": more than one post has that slug, including IDs {DRAFT_ID} and {POST_ID}.
+		Success: Done. Profiles created: 1. Posts linked: 0.
+		"""
+		And the return code should be 0
+		When I run `wp eval 'foreach ( array( {POST_ID}, {DRAFT_ID} ) as $id ) { echo get_post_field( "post_author", $id ) . ":" . implode( ",", wp_list_pluck( wp_get_object_terms( $id, "author" ), "slug" ) ) . "|"; }'`
+		Then STDOUT should be:
+		"""
+		1:cap-admin|1:cap-admin|
+		"""
+
+	Scenario: Skip an assignment whose post type is not enabled for co-authors
+		When I run `wp post create --post_type=attachment --post_status=inherit --post_title="Hello" --post_name=hello --porcelain`
+		And I run `wp eval 'file_put_contents( "/tmp/cap-type.json", wp_json_encode( array( "version" => COAUTHORS_PLUS_VERSION, "guest_authors" => array( array( "profile" => array( "display_name" => "Jane Doe", "user_login" => "jane-doe" ), "post_refs" => array( array( "post_slug" => "hello", "post_type" => "attachment", "position" => 0 ) ) ) ) ) ) );'`
+		When I run `wp co-authors-plus import-coauthors --file=/tmp/cap-type.json`
+		Then STDOUT should be:
+		"""
+		Warning: Skipped "hello": Co-Authors Plus is not enabled for the post type "attachment".
+		Success: Done. Profiles created: 1. Posts linked: 0.
 		"""
 		And the return code should be 0
