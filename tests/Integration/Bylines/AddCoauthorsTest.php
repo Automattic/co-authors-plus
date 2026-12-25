@@ -1400,7 +1400,9 @@ class AddCoauthorsTest extends TestCase {
 		$response = rest_do_request( $request );
 		$this->assertSame( 200, $response->get_status() );
 
-		$this->assertSame( array( 'cap-orphan-guest' ), $actions );
+		// The orphan term was already on the byline, so it is kept and nothing is reported.
+		$this->assertSame( array(), $actions );
+		$this->assertContains( $orphan_term_id, wp_get_post_terms( $post->ID, $this->_cap->coauthor_taxonomy, array( 'fields' => 'ids' ) ) );
 		$this->assertSame( array( $admin->user_login ), $this->get_coauthor_logins( $post->ID ) );
 	}
 
